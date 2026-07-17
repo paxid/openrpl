@@ -147,3 +147,32 @@ export function compactPreset(): ControlPoint[] {
     { x: 0.21, r: 0.04 }, { x: 0.26, r: 0.05 },
   ];
 }
+
+/** Dual bell, eps~25: steep inner bell, inflection shelf, shallow outer bell
+ *  (sea-level attachment on the inner contour, altitude use of the outer). */
+export function dualBellPreset(): ControlPoint[] {
+  return [
+    { x: 0.0, r: 0.06 }, { x: 0.10, r: 0.06 }, { x: 0.14, r: 0.046 },
+    { x: 0.175, r: 0.027 }, { x: 0.19, r: 0.025 }, { x: 0.205, r: 0.029 },
+    { x: 0.25, r: 0.055 }, { x: 0.30, r: 0.075 }, { x: 0.33, r: 0.082 },
+    { x: 0.40, r: 0.105 }, { x: 0.47, r: 0.125 },
+  ];
+}
+
+/** Long 18deg conical, eps~25 (sounding-rocket style). */
+export function longConicalPreset(): ControlPoint[] {
+  return [
+    { x: 0.0, r: 0.06 }, { x: 0.10, r: 0.06 }, { x: 0.14, r: 0.048 },
+    { x: 0.17, r: 0.028 }, { x: 0.19, r: 0.025 }, { x: 0.21, r: 0.029 },
+    { x: 0.30, r: 0.06 }, { x: 0.40, r: 0.093 }, { x: 0.50, r: 0.125 },
+  ];
+}
+
+/** Micro thruster: 8mm throat, eps~9 (RCS scale). */
+export function microPreset(): ControlPoint[] {
+  return [
+    { x: 0.0, r: 0.011 }, { x: 0.018, r: 0.011 }, { x: 0.026, r: 0.0075 },
+    { x: 0.032, r: 0.004 }, { x: 0.036, r: 0.004 }, { x: 0.042, r: 0.0055 },
+    { x: 0.05, r: 0.008 }, { x: 0.062, r: 0.012 },
+  ];
+}

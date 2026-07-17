@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildProfile, conicalPreset, bellPreset, vacuumBellPreset, compactPreset,
+  dualBellPreset, longConicalPreset, microPreset,
   type ControlPoint,
 } from './geometry';
 
@@ -91,6 +92,35 @@ describe('additional presets', () => {
     if (res.ok) {
       expect(res.profile.epsilon).toBeGreaterThan(3.5);
       expect(res.profile.epsilon).toBeLessThan(4.5);
+    }
+  });
+});
+
+describe('new presets (dual bell, long conical, micro)', () => {
+  it('dual bell builds with epsilon ~25 and a single throat', () => {
+    const res = buildProfile(dualBellPreset());
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.profile.epsilon).toBeGreaterThan(20);
+      expect(res.profile.epsilon).toBeLessThan(30);
+    }
+  });
+  it('long conical builds with epsilon ~25', () => {
+    const res = buildProfile(longConicalPreset());
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.profile.epsilon).toBeGreaterThan(20);
+      expect(res.profile.epsilon).toBeLessThan(30);
+    }
+  });
+  it('micro thruster builds with epsilon ~9 and a 4mm throat radius', () => {
+    const res = buildProfile(microPreset());
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.profile.epsilon).toBeGreaterThan(6.5);
+      expect(res.profile.epsilon).toBeLessThan(11.5);
+      const rt = res.profile.r[res.profile.throatIndex];
+      expect(Math.abs(rt - 0.004) / 0.004).toBeLessThan(0.1);
     }
   });
 });

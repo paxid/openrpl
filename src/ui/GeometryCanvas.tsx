@@ -157,25 +157,32 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
       }
       return nodes[nodes.length - 1].r;
     };
+    // ONE shared wobble field for every layer: layers are scaled copies of the
+    // same wobbled radius, so their edges nest — they can never cross — and the
+    // scale factor itself tapers in from exactly 1 at the lip, so every layer
+    // meets the nozzle exit flush with the hardware.
     const ph = phase * 0.55;
-    const wob = (xw: number, r: number, seed: number): number => {
+    const wobbled = (xw: number): number => {
+      const r = rAt(xw);
       if (!ANIM) return r;
       const s = xw / reWorld;
-      const grow = Math.min(1, s / 1.6); // stays attached at the lip
-      const amp = firing ? 1.6 : 1;
+      const grow = Math.min(1, s / 1.6); // attached at the lip
+      const amp = (firing ? 1.6 : 1) * (1 + 0.25 * Math.sin(0.13 * ph)); // slow breathing
       return r * (1
-        + 0.05 * amp * grow * Math.sin(1.9 * s - ph + seed)
-        + 0.028 * amp * grow * Math.sin(4.3 * s + 1.7 - 1.7 * ph + 2.1 * seed));
+        + 0.05 * amp * grow * Math.sin(1.9 * s - ph)
+        + 0.028 * amp * grow * Math.sin(4.7 * s + 1.7 - 1.73 * ph));
     };
-    const env = (rScale: number, lengthFrac: number, seed: number): string => {
+    const env = (rScale: number, lengthFrac: number): string => {
       const L = plume.length * lengthFrac;
       const M = 26;
       const top: { x: number; y: number }[] = [];
       const bot: { x: number; y: number }[] = [];
       for (let s = 0; s <= M; s++) {
         const xw = (s / M) * L;
+        const fanIn = Math.min(1, (xw / reWorld) / 1.2);   // layer scale grows from the lip
+        const layerScale = 1 + (rScale - 1) * (rScale > 1 ? fanIn : 1);
         const taper = lengthFrac < 1 && s === M ? 0.3 : 1; // close short envelopes
-        const r = wob(xw, rAt(xw) * rScale, seed) * taper;
+        const r = wobbled(xw) * layerScale * taper;
         const xv = sx(xe + psf * xw);
         top.push({ x: xv, y: cy - r * k });
         bot.push({ x: xv, y: cy + r * k });
@@ -183,10 +190,10 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
       bot.reverse();
       return `${smoothPath(top)} ${smoothPath(bot).replace(/^M/, 'L')} Z`;
     };
-    plumeBody = env(1, 1, 0);
-    plumeMid = env(1.12, 1, 2.4);
-    plumeHalo = env(1.26, 1, 4.8);
-    corePath = env(0.45, 0.72, 1.2);
+    plumeBody = env(1, 1);
+    plumeMid = env(1.12, 1);
+    plumeHalo = env(1.26, 1);
+    corePath = env(0.45, 0.72);
   }
 
   const engineOn = solution && solution.regime !== 'no-flow' && solution.regime !== 'unchoked';

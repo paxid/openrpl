@@ -1,6 +1,7 @@
 import { PROPELLANTS } from '../physics/propellants';
 import {
-  conicalPreset, bellPreset, vacuumBellPreset, compactPreset, type ControlPoint,
+  conicalPreset, bellPreset, vacuumBellPreset, compactPreset,
+  dualBellPreset, longConicalPreset, microPreset, type ControlPoint,
 } from '../physics/geometry';
 import { fmtPressure } from './format';
 import { InfoTip } from './InfoTip';
@@ -156,6 +157,9 @@ export function ControlPanel(
         <button onClick={() => onPreset(bellPreset())}>Bell 80%</button>
         <button onClick={() => onPreset(vacuumBellPreset())}>Vac bell ε40</button>
         <button onClick={() => onPreset(compactPreset())}>Compact ε4</button>
+        <button onClick={() => onPreset(dualBellPreset())}>Dual bell ε25</button>
+        <button onClick={() => onPreset(longConicalPreset())}>Long cone ε25</button>
+        <button onClick={() => onPreset(microPreset())}>Micro ⌀8mm</button>
       </div>
       <div className="panel-label">Canvas</div>
       <div style={{ color: 'var(--muted)', fontSize: 11, lineHeight: 1.6 }}>

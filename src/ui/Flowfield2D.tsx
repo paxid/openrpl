@@ -26,11 +26,11 @@ interface Bundle {
 // Grid aspect matches the canvas aspect, so at FIT the entire visible box is
 // simulated fluid — no dead letterbox bands above/below the engine.
 const QUALITY: Record<Quality, { nx: number; ny: number }> = {
-  fast: { nx: 224, ny: 58 },
-  fine: { nx: 320, ny: 82 },
-  ultra: { nx: 448, ny: 114 },
+  fast: { nx: 288, ny: 74 },
+  fine: { nx: 400, ny: 103 },
+  ultra: { nx: 544, ny: 140 },
 };
-const PLUME_FRACTION = 2.2;   // domain extends 2.2x nozzle length past the exit
+const PLUME_FRACTION = 5.0;   // long domain: watch the jet run far past the exit
 const CVS_W = 1200, CVS_H = 620;
 const PRESSURE_DECADES = 1.5; // ± decades of log10(p/Pa) across the diverging palette
 
@@ -54,6 +54,7 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
   const dragRef = useRef<{ x: number; z0: number } | null>(null);
   const meshRef = useRef(false);
   const modelRef = useRef<FlowModel>('euler');
+  const unitRef = useRef<'ms' | 's'>('ms');
 
   const [running, setRunning] = useState(true);
   const [field, setField] = useState<FieldName>('mach');
@@ -61,8 +62,10 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
   const [model, setModel] = useState<FlowModel>('euler');
   const [showMesh, setShowMesh] = useState(false);
+  const [timeUnit, setTimeUnit] = useState<'ms' | 's'>('ms');
   meshRef.current = showMesh;
   modelRef.current = model;
+  unitRef.current = timeUnit;
 
   const post = (cmd: WorkerCommand) => bundleRef.current?.worker.postMessage(cmd);
 
@@ -112,7 +115,7 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
         }
         const previous = bundle.latest;
         bundle.latest = e.data;
-        draw(bundle, cvs, e.data, viewRef.current, meshRef.current, modelRef.current);
+        draw(bundle, cvs, e.data, viewRef.current, meshRef.current, modelRef.current, unitRef.current);
         const recycle = previous?.data;
         if (recycle) {
           worker.postMessage(
@@ -160,7 +163,7 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
   const redraw = () => {
     const B = bundleRef.current, cvs = canvasRef.current;
     if (B?.latest && cvs) {
-      draw(B, cvs, B.latest, viewRef.current, meshRef.current, modelRef.current);
+      draw(B, cvs, B.latest, viewRef.current, meshRef.current, modelRef.current, unitRef.current);
     }
   };
 
@@ -228,6 +231,11 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
           </button>
         ))}
         <span className="flow-sep" />
+        {(['ms', 's'] as const).map((u) => (
+          <button key={u} className={timeUnit === u ? 'active' : ''}
+            onClick={() => setTimeUnit(u)}>{u.toUpperCase()}</button>
+        ))}
+        <span className="flow-sep" />
         <button onClick={() => zoomBy(1.6)}>−</button>
         <button onClick={() => zoomBy(1 / 1.6)}>+</button>
         <button onClick={() => { viewRef.current = null; redraw(); }}>FIT</button>
@@ -256,7 +264,7 @@ const clampZ0 = (B: Bundle, z0: number, span: number): number =>
 
 function draw(
   B: Bundle, cvs: HTMLCanvasElement, frame: FramePayload, view: ViewWindow | null,
-  showMesh: boolean, model: FlowModel,
+  showMesh: boolean, model: FlowModel, timeUnit: 'ms' | 's' = 'ms',
 ): void {
   const { grid, cfg, profile, off, img } = B;
   const { nx, ny } = grid;
@@ -387,7 +395,10 @@ function draw(
 
   ctx.font = '15px ui-monospace, "SF Mono", Consolas, monospace';
   ctx.fillStyle = '#ffa02e';
-  ctx.fillText(`t = ${(frame.t * 1000).toFixed(2)} ms`, 44, 34);
+  const clock = timeUnit === 'ms'
+    ? `t = ${(frame.t * 1000).toFixed(2)} ms`
+    : `t = ${frame.t.toFixed(4)} s`;
+  ctx.fillText(clock, 44, 34);
   ctx.fillStyle = '#7b87a8';
   const modelLabel = model === 'euler'
     ? 'EULER · INVISCID'
