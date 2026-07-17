@@ -1,8 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ControlPoint, GeometryResult } from '../physics/geometry';
 import type { EngineSolution } from '../physics/engine';
 import type { PlumeModel } from '../physics/plume';
-import { turbo } from './colormap';
+import { inferno } from './colormap';
 
 interface Props {
   points: ControlPoint[];
@@ -35,6 +35,22 @@ function smoothPath(pts: { x: number; y: number }[]): string {
 export function GeometryCanvas({ points, onChange, geometry, solution, plume, fire }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<number | null>(null);
+  const [phase, setPhase] = useState(0);
+
+  const firing = fire !== null;
+  const plumeAlive = geometry.ok && !!plume && plume.nodes.length > 1;
+
+  // Exhaust motion: traveling-wave wobble on the envelope, advanced by a cheap
+  // interval instead of SVG filters (feTurbulence/feGaussianBlur rasterize on
+  // the CPU every frame and were the main source of page lag).
+  useEffect(() => {
+    if (!ANIM || !plumeAlive) return;
+    const id = window.setInterval(
+      () => setPhase((p) => (p + 1) % 1_000_000),
+      firing ? 40 : 90,
+    );
+    return () => window.clearInterval(id);
+  }, [plumeAlive, firing]);
 
   // World -> view transform; horizontal space is reserved for the plume so the
   // framing doesn't jump when regimes change mid-firing.
@@ -108,35 +124,71 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
     seamBot = `M ${seam(-1).join(' L ')}`;
   }
 
-  // Flowfield gradient: one stop every 6 stations, colored by local Mach
+  // Flowfield gradient: one stop every 6 stations, colored by local Mach.
+  // Inferno palette: the interior flows visually into the orange exhaust.
   const stops = profile && solution
     ? Array.from({ length: Math.ceil(profile.n / 6) }, (_, j) => {
         const i = Math.min(profile.n - 1, j * 6);
         return {
           off: (i / (profile.n - 1)) * 100,
-          color: turbo(solution.M[i] / M_SCALE_MAX),
+          color: inferno(solution.M[i] / M_SCALE_MAX),
         };
       })
     : [];
 
-  // Plume envelope + white-hot core (world x measured from the exit plane).
+  // Plume envelopes (world x measured from the exit plane): densified node
+  // radii with a traveling-wave wobble — structures convect downstream like a
+  // real jet, at path-regen cost only (no SVG filters).
   const xe = profile ? profile.x[profile.n - 1] : 0;
-  const exitColor = solution ? turbo(solution.Me / M_SCALE_MAX) : 'rgb(0,0,0)';
+  const exitColor = solution ? inferno(solution.Me / M_SCALE_MAX) : 'rgb(0,0,0)';
   const plumeReserve = 1.2 * xSpan;
   const psf = plume && plume.length > 0 ? Math.min(1, plumeReserve / plume.length) : 1;
-  let plumePath = '', corePath = '';
+  let plumeBody = '', plumeMid = '', plumeHalo = '', corePath = '';
   if (profile && plume && plume.nodes.length > 1) {
-    const env = (rScale: number, nodes: PlumeModel['nodes']) => {
-      const top = nodes.map((nd) => ({ x: sx(xe + psf * nd.x), y: cy - nd.r * rScale * k }));
-      const bot = [...nodes].reverse().map((nd) => ({ x: sx(xe + psf * nd.x), y: cy + nd.r * rScale * k }));
+    const reWorld = Math.max(1e-6, profile.r[profile.n - 1]);
+    const nodes = plume.nodes;
+    const rAt = (xw: number): number => {
+      if (xw <= nodes[0].x) return nodes[0].r;
+      for (let i = 1; i < nodes.length; i++) {
+        if (xw <= nodes[i].x) {
+          const f = (xw - nodes[i - 1].x) / Math.max(1e-9, nodes[i].x - nodes[i - 1].x);
+          return nodes[i - 1].r + (nodes[i].r - nodes[i - 1].r) * f;
+        }
+      }
+      return nodes[nodes.length - 1].r;
+    };
+    const ph = phase * 0.55;
+    const wob = (xw: number, r: number, seed: number): number => {
+      if (!ANIM) return r;
+      const s = xw / reWorld;
+      const grow = Math.min(1, s / 1.6); // stays attached at the lip
+      const amp = firing ? 1.6 : 1;
+      return r * (1
+        + 0.05 * amp * grow * Math.sin(1.9 * s - ph + seed)
+        + 0.028 * amp * grow * Math.sin(4.3 * s + 1.7 - 1.7 * ph + 2.1 * seed));
+    };
+    const env = (rScale: number, lengthFrac: number, seed: number): string => {
+      const L = plume.length * lengthFrac;
+      const M = 26;
+      const top: { x: number; y: number }[] = [];
+      const bot: { x: number; y: number }[] = [];
+      for (let s = 0; s <= M; s++) {
+        const xw = (s / M) * L;
+        const taper = lengthFrac < 1 && s === M ? 0.3 : 1; // close short envelopes
+        const r = wob(xw, rAt(xw) * rScale, seed) * taper;
+        const xv = sx(xe + psf * xw);
+        top.push({ x: xv, y: cy - r * k });
+        bot.push({ x: xv, y: cy + r * k });
+      }
+      bot.reverse();
       return `${smoothPath(top)} ${smoothPath(bot).replace(/^M/, 'L')} Z`;
     };
-    plumePath = env(1, plume.nodes);
-    const nCore = Math.max(3, Math.ceil(plume.nodes.length * 0.72));
-    corePath = env(0.45, plume.nodes.slice(0, nCore));
+    plumeBody = env(1, 1, 0);
+    plumeMid = env(1.12, 1, 2.4);
+    plumeHalo = env(1.26, 1, 4.8);
+    corePath = env(0.45, 0.72, 1.2);
   }
 
-  const firing = fire !== null;
   const engineOn = solution && solution.regime !== 'no-flow' && solution.regime !== 'unchoked';
 
   return (
@@ -195,28 +247,14 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
         </radialGradient>
         <linearGradient id="legendGrad">
           {[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((f) => (
-            <stop key={f} offset={`${f * 100}%`} stopColor={turbo(f)} />
+            <stop key={f} offset={`${f * 100}%`} stopColor={inferno(f)} />
           ))}
         </linearGradient>
-        {/* organic exhaust wobble: displacement by animated fractal noise */}
-        <filter id="exhaustTurb" x="-15%" y="-60%" width="140%" height="220%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.014 0.05" numOctaves="2" seed="7">
-            {ANIM && !firing && (
-              <animate
-                attributeName="seed" values="1;4;7;10;13;16;19;1" calcMode="discrete"
-                dur={firing ? '0.5s' : '2.2s'} repeatCount="indefinite"
-              />
-            )}
-          </feTurbulence>
-          <feDisplacementMap in="SourceGraphic" scale={firing ? 26 : 12}
-            xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-        <filter id="plumeGlow" x="-30%" y="-60%" width="160%" height="220%">
-          <feGaussianBlur stdDeviation="8" />
-        </filter>
-        <filter id="diamondGlow" x="-80%" y="-80%" width="260%" height="260%">
-          <feGaussianBlur stdDeviation="4" />
-        </filter>
+        <radialGradient id="diamondHalo">
+          <stop offset="0%" stopColor="#ffd9a0" stopOpacity="0.75" />
+          <stop offset="60%" stopColor="#ffb45e" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#ffb45e" stopOpacity="0" />
+        </radialGradient>
         <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
           <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#161d36" strokeWidth="1" />
         </pattern>
@@ -225,24 +263,23 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
       <rect width={VB_W} height={VB_H} fill="url(#grid)" />
 
       <g className={firing ? 'rumble' : undefined}>
-        {/* exhaust: glow underlay, turbulent envelope, white-hot core, Mach disks */}
-        {plumePath && (
+        {/* exhaust: stacked wobbled envelopes make a filter-free soft edge,
+            white-hot core, then Mach disks with gradient halos */}
+        {plumeBody && (
           <g>
-            <path d={plumePath} className="plume-glow" fill="url(#plumeGrad)"
-              filter={firing ? undefined : 'url(#plumeGlow)'} opacity="0.55" />
-            <path d={plumePath} fill="url(#plumeGrad)" opacity="0.8"
-              filter={firing ? undefined : 'url(#exhaustTurb)'} />
+            <path d={plumeHalo} fill="url(#plumeGrad)" opacity="0.14" />
+            <path d={plumeMid} fill="url(#plumeGrad)" opacity="0.26" />
+            <path d={plumeBody} fill="url(#plumeGrad)" opacity="0.85" />
             {corePath && engineOn && (
-              <path d={corePath} fill="url(#coreGrad)"
-                filter={firing ? undefined : 'url(#exhaustTurb)'} />
+              <path d={corePath} fill="url(#coreGrad)" />
             )}
             {plume!.diamonds.map((d, i) => {
               const cxx = sx(xe + psf * d.x), rr = 0.55 * d.r * k, dx = 1.1 * rr;
               const pts = `${(cxx - dx).toFixed(1)},${cy} ${cxx.toFixed(1)},${(cy - rr).toFixed(1)} ${(cxx + dx).toFixed(1)},${cy} ${cxx.toFixed(1)},${(cy + rr).toFixed(1)}`;
               return (
                 <g key={i} opacity={0.3 + 0.7 * d.strength}>
-                  <polygon points={pts} fill="#ffb45e"
-                    filter={firing ? undefined : 'url(#diamondGlow)'} />
+                  <circle cx={cxx} cy={cy} r={2.2 * rr} fill="url(#diamondHalo)" />
+                  <polygon points={pts} fill="#ffb45e" opacity="0.85" />
                   <polygon points={pts} className="diamond-core" fill="#fff2dd" opacity="0.7"
                     transform={`translate(${cxx} ${cy}) scale(0.55) translate(${-cxx} ${-cy})`} />
                 </g>

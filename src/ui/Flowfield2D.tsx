@@ -32,7 +32,7 @@ const QUALITY: Record<Quality, { nx: number; ny: number }> = {
 };
 const PLUME_FRACTION = 2.2;   // domain extends 2.2x nozzle length past the exit
 const CVS_W = 1200, CVS_H = 620;
-const PRESSURE_AMBIENT_T = 0.22;
+const PRESSURE_DECADES = 1.5; // ± decades of log10(p/Pa) across the diverging palette
 
 // 256-entry colormap LUTs: ~10x cheaper than per-pixel polynomial evaluation.
 const LUTS: Record<'turbo' | 'inferno' | 'pressure', Uint8Array> = (() => {
@@ -264,18 +264,14 @@ function draw(
   const field = frame.field;
 
   const paEff = Math.max(cfg.Pa, MIN_AMBIENT_P);
-  const pLo = Math.log10(paEff * 0.02);
-  const pAmbient = Math.log10(paEff);
-  const pHi = Math.log10(Math.max(cfg.P0, paEff * 10));
+  // Pressure: symmetric log around ambient — t = 0.5 ± log10(p/Pa)/decades.
+  // Ambient sits on the palette's neutral center; compressions go warm,
+  // rarefactions go blue, the chamber saturates at the cream end.
   const scale = (v: number): number => {
     if (field === 'mach') return v / 5;
     if (field === 'pressure') {
-      const p = Math.log10(Math.max(v, 1e-2));
-      if (p <= pAmbient) {
-        return PRESSURE_AMBIENT_T * (p - pLo) / (pAmbient - pLo);
-      }
-      return PRESSURE_AMBIENT_T
-        + (1 - PRESSURE_AMBIENT_T) * (p - pAmbient) / (pHi - pAmbient);
+      const d = Math.log10(Math.max(v, 1e-2) / paEff) / PRESSURE_DECADES;
+      return 0.5 + 0.5 * Math.max(-1, Math.min(1, d));
     }
     return v / cfg.T0;
   };

@@ -167,3 +167,59 @@
   .alternatives .alternative-row { grid-template-columns: 24px 1fr 54px; }.alternatives .alternative-row em:nth-last-child(-n+2) { display: none; }
   .generator-result, .generator-inputs { padding: 20px; }.generator-contour { height: 190px; }
 }
+
+/* ── Workbench harmonization (v3): same tokens, radii, greens, and motion as
+   the main app. Color stays reserved for data and primary actions. ─────── */
+
+.generator-page { color: var(--text); }
+.generator-panel, .generator-contour, .hero-ledger, .solution-status,
+.metric-grid, .station-card, .force-accounting, .result-score,
+.stack-grid article { border-radius: 8px; }
+.solution-status, .metric-grid, .force-accounting { overflow: hidden; }
+.generator-nav a, .goal-grid button, .result-actions button,
+.generator-inputs select, .generator-inputs input, .generate-button { border-radius: 4px; }
+
+.generator-status, .generator-status i, .search-footprint span,
+.result-score strong, .solution-status .good strong,
+.stack-grid span { color: #3fb950; }
+.generator-status i, .search-footprint span { background: #3fb950;
+  box-shadow: 0 0 10px rgba(63, 185, 80, 0.7); }
+.result-score { background: radial-gradient(circle, rgba(63, 185, 80, 0.08), transparent 66%); }
+
+.generator-inputs select, .generator-inputs input { background: var(--bg);
+  border-color: var(--line); transition: border-color 120ms; }
+.generator-inputs select:hover, .generator-inputs input:hover { border-color: var(--muted); }
+.goal-grid button { background: transparent; border-color: var(--line);
+  transition: color 120ms, border-color 120ms, background 120ms; }
+.goal-grid button:hover { color: var(--text); border-color: var(--muted); }
+.goal-grid button.active { color: var(--accent); border-color: var(--accent);
+  background: rgba(255, 160, 46, 0.07); }
+.result-actions button { transition: color 120ms, border-color 120ms,
+  background 120ms, filter 120ms; }
+.generate-button { transition: filter 130ms, box-shadow 130ms, transform 80ms; }
+.generate-button:hover { box-shadow: 0 0 22px rgba(255, 160, 46, 0.28); }
+.generate-button:active { transform: translateY(1px); }
+.alternatives .alternative-row { transition: background 120ms; }
+.generator-nav a { transition: color 120ms, background 120ms; }
+.generator-page :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes gen-rise { from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; } }
+  .generator-hero { animation: gen-rise 400ms ease-out both; }
+  .generator-inputs { animation: gen-rise 400ms ease-out 70ms both; }
+  .generator-result { animation: gen-rise 400ms ease-out 140ms both; }
+  .physics-stack, .generator-footer { animation: gen-rise 400ms ease-out 200ms both; }
+  .dossier { animation: gen-rise 300ms ease-out both; }
+
+  @keyframes status-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+  .generator-status i, .search-footprint span { animation: status-pulse 2.4s ease-in-out infinite; }
+
+  /* contour drafts itself in when a new candidate lands */
+  @keyframes contour-draw { from { stroke-dashoffset: 1600; } to { stroke-dashoffset: 0; } }
+  .dossier .generator-contour polyline { stroke-dasharray: 1600;
+    animation: contour-draw 900ms ease-out forwards; }
+
+  .stack-grid article { transition: border-color 150ms, transform 150ms; }
+  .stack-grid article:hover { border-color: var(--muted); transform: translateY(-2px); }
+}

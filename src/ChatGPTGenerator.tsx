@@ -162,16 +162,15 @@ function Contour({ candidate }: { candidate: Candidate }) {
     <svg className="generator-contour" viewBox="0 0 680 240" role="img" aria-label={`${candidate.name} contour`}>
       <defs>
         <linearGradient id="candidate-flow" x1="0" x2="1">
-          <stop offset="0" stopColor="#17223e" />
-          <stop offset="45%" stopColor="#ff9d3d" />
-          <stop offset="72%" stopColor="#65c7f7" />
-          <stop offset="100%" stopColor="#5768d8" />
+          <stop offset="0" stopColor="#10092d" />
+          <stop offset="42%" stopColor="#57106e" />
+          <stop offset="66%" stopColor="#bc3754" />
+          <stop offset="86%" stopColor="#f98c0a" />
+          <stop offset="100%" stopColor="#fcffa4" />
         </linearGradient>
-        <filter id="candidate-glow"><feGaussianBlur stdDeviation="7" /></filter>
       </defs>
       <line x1="20" y1="120" x2="660" y2="120" stroke="#465372" strokeDasharray="18 7 3 7" />
-      <polygon points={`${top} ${bottom}`} fill="url(#candidate-flow)" opacity="0.25" filter="url(#candidate-glow)" />
-      <polygon points={`${top} ${bottom}`} fill="url(#candidate-flow)" opacity="0.78" />
+      <polygon points={`${top} ${bottom}`} fill="url(#candidate-flow)" opacity="0.85" />
       <polyline points={top} fill="none" stroke="#dce3f5" strokeWidth="2" />
       <polyline points={bottom} fill="none" stroke="#dce3f5" strokeWidth="2" />
       <text x="40" y="27">CHAMBER</text><text x="315" y="27">THROAT</text><text x="590" y="27">EXIT</text>
@@ -316,7 +315,7 @@ export default function ChatGPTGenerator() {
         <section className="generator-panel generator-result">
           <div className="generator-section-title"><span>02</span> Candidate dossier</div>
           {selected ? (
-            <>
+            <div className="dossier" key={`${run.id}-${selectedIndex}`}>
               <div className="result-heading">
                 <div>
                   <div className="result-kicker">RANK {String(selectedIndex + 1).padStart(2, '0')} · SEARCH {String(run.id).padStart(2, '0')}</div>
@@ -376,7 +375,7 @@ export default function ChatGPTGenerator() {
                   </button>
                 ))}
               </div>
-            </>
+            </div>
           ) : <div className="no-result">No stable candidate was found. Increase the pressure or throat envelope.</div>}
         </section>
       </div>

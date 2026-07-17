@@ -34,17 +34,28 @@ export function infernoRGB(t: number): [number, number, number] {
   ];
 }
 
+/** Inferno colormap, t in [0,1]. Returns CSS rgb() string. */
+export function inferno(t: number): string {
+  const [r, g, b] = infernoRGB(t);
+  return `rgb(${r},${g},${b})`;
+}
+
+// Diverging pressure palette: rarefaction (blue) <- ambient neutral -> compression
+// (amber/cream). Ambient sits at t=0.5 on a calm slate-navy, so quiescent regions
+// read as background and shock cells pop as warm/cool bands instead of harsh
+// near-black flicker.
 const PRESSURE: [number, number, number, number][] = [
-  [0.00, 28, 61, 112],
-  [0.12, 14, 29, 58],
-  [0.22, 6, 10, 22],
-  [0.45, 92, 35, 54],
-  [0.68, 205, 78, 38],
-  [0.84, 255, 160, 46],
-  [1.00, 255, 239, 190],
+  [0.00, 120, 200, 255],
+  [0.25, 58, 112, 190],
+  [0.42, 42, 55, 92],
+  [0.50, 34, 42, 66],
+  [0.58, 78, 58, 64],
+  [0.75, 178, 92, 44],
+  [0.90, 255, 160, 46],
+  [1.00, 255, 236, 190],
 ];
 
-/** Pressure palette with ambient mapped to neutral navy at t=0.22. */
+/** Diverging pressure palette; ambient is the neutral center at t=0.5. */
 export function pressureRGB(t: number): [number, number, number] {
   const x = Math.max(0, Math.min(1, t));
   let index = 0;
