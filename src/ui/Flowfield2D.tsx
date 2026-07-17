@@ -1,0 +1,413 @@
+import { useEffect, useRef, useState } from 'react';
+import type { GeometryResult, Profile } from '../physics/geometry';
+import { RU } from '../physics/gas';
+import { MIN_AMBIENT_P, type Grid2D, type SimConfig } from '../physics2d/euler2d';
+import { buildGrid } from '../physics2d/nozzleGrid';
+import type { FieldName, FramePayload, WorkerCommand } from '../physics2d/sim.worker';
+import { turboRGB, infernoRGB, pressureRGB } from './colormap';
+import type { GasState } from './ControlPanel';
+
+type Quality = 'fast' | 'fine' | 'ultra';
+type FlowModel = 'euler' | 'viscous';
+
+interface Props { geometry: GeometryResult; gas: GasState; throttle: number }
+
+interface ViewWindow { z0: number; span: number }
+
+interface Bundle {
+  grid: Grid2D; cfg: SimConfig; profile: Profile;
+  worker: Worker;
+  off: HTMLCanvasElement; img: ImageData;
+  domainZ0: number; domainLen: number;
+  lastFrame: { steps: number; wall: number; sps: number };
+  latest: FramePayload | null;
+}
+
+// Grid aspect matches the canvas aspect, so at FIT the entire visible box is
+// simulated fluid — no dead letterbox bands above/below the engine.
+const QUALITY: Record<Quality, { nx: number; ny: number }> = {
+  fast: { nx: 224, ny: 58 },
+  fine: { nx: 320, ny: 82 },
+  ultra: { nx: 448, ny: 114 },
+};
+const PLUME_FRACTION = 2.2;   // domain extends 2.2x nozzle length past the exit
+const CVS_W = 1200, CVS_H = 620;
+const PRESSURE_AMBIENT_T = 0.22;
+
+// 256-entry colormap LUTs: ~10x cheaper than per-pixel polynomial evaluation.
+const LUTS: Record<'turbo' | 'inferno' | 'pressure', Uint8Array> = (() => {
+  const make = (fn: (t: number) => [number, number, number]) => {
+    const lut = new Uint8Array(768);
+    for (let i = 0; i < 256; i++) {
+      const [r, g, b] = fn(i / 255);
+      lut[i * 3] = r; lut[i * 3 + 1] = g; lut[i * 3 + 2] = b;
+    }
+    return lut;
+  };
+  return { turbo: make(turboRGB), inferno: make(infernoRGB), pressure: make(pressureRGB) };
+})();
+
+export function Flowfield2D({ geometry, gas, throttle }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const bundleRef = useRef<Bundle | null>(null);
+  const viewRef = useRef<ViewWindow | null>(null); // null = fit full domain
+  const dragRef = useRef<{ x: number; z0: number } | null>(null);
+  const meshRef = useRef(false);
+  const modelRef = useRef<FlowModel>('euler');
+
+  const [running, setRunning] = useState(true);
+  const [field, setField] = useState<FieldName>('mach');
+  const [quality, setQuality] = useState<Quality>('fast');
+  const [speed, setSpeed] = useState<1 | 2 | 4>(1);
+  const [model, setModel] = useState<FlowModel>('euler');
+  const [showMesh, setShowMesh] = useState(false);
+  meshRef.current = showMesh;
+  modelRef.current = model;
+
+  const post = (cmd: WorkerCommand) => bundleRef.current?.worker.postMessage(cmd);
+
+  // (Re)build grid + worker. Throttle/P0 changes are posted live instead.
+  const gasKey = `${gas.gamma}|${gas.Tc}|${gas.mw}|${gas.Pa}|${quality}|${model}`;
+  useEffect(() => {
+    if (!geometry.ok) { bundleRef.current = null; return; }
+    const { nx, ny } = QUALITY[quality];
+    const p = geometry.profile;
+    const rMaxWall = Math.max(...Array.from(p.r));
+    const domainLen = (p.x[p.n - 1] - p.x[0]) * (1 + PLUME_FRACTION);
+    const rLenTarget = (domainLen * CVS_H) / CVS_W / 2; // fill the canvas at FIT
+    const grid = buildGrid(p, {
+      nx, ny, plumeFraction: PLUME_FRACTION,
+      rMargin: Math.max(1.4, rLenTarget / rMaxWall),
+    });
+    const cfg: SimConfig = {
+      gamma: gas.gamma, R: RU / gas.mw, P0: gas.P0 * throttle, T0: gas.Tc,
+      Pa: gas.Pa, Ta: 300,
+      viscous: model === 'viscous',
+      kinematicViscosity: 1.5e-3,
+      prandtl: 0.72,
+    };
+    const worker = new Worker(
+      new URL('../physics2d/sim.worker.ts', import.meta.url), { type: 'module' },
+    );
+    const off = document.createElement('canvas');
+    off.width = nx; off.height = 2 * ny;
+    const bundle: Bundle = {
+      grid, cfg, profile: geometry.profile, worker,
+      off, img: new ImageData(nx, 2 * ny),
+      domainZ0: grid.z0, domainLen: nx * grid.dz,
+      lastFrame: { steps: 0, wall: performance.now(), sps: 0 },
+      latest: null,
+    };
+    bundleRef.current = bundle;
+    viewRef.current = null; // fit
+    worker.onmessage = (e: MessageEvent<FramePayload>) => {
+      if (e.data.type !== 'frame') return;
+      const cvs = canvasRef.current;
+      if (cvs && bundleRef.current === bundle) {
+        const now = performance.now();
+        const dSteps = e.data.steps - bundle.lastFrame.steps;
+        const dWall = (now - bundle.lastFrame.wall) / 1000;
+        if (dSteps > 0 && dWall > 0.2) {
+          bundle.lastFrame = { steps: e.data.steps, wall: now, sps: dSteps / dWall };
+        }
+        const previous = bundle.latest;
+        bundle.latest = e.data;
+        draw(bundle, cvs, e.data, viewRef.current, meshRef.current, modelRef.current);
+        const recycle = previous?.data;
+        if (recycle) {
+          worker.postMessage(
+            { type: 'frame-ready', recycle } satisfies WorkerCommand,
+            [recycle],
+          );
+        } else {
+          worker.postMessage({ type: 'frame-ready' } satisfies WorkerCommand);
+        }
+      }
+    };
+    worker.postMessage({ type: 'init', grid, cfg } satisfies WorkerCommand);
+    return () => worker.terminate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geometry, gasKey]);
+
+  // Live throttle into the running simulation.
+  useEffect(() => { post({ type: 'p0', value: gas.P0 * throttle }); }, [gas.P0, throttle]);
+  useEffect(() => { post({ type: 'running', value: running }); }, [running]);
+  useEffect(() => { post({ type: 'field', value: field }); }, [field]);
+  useEffect(() => { post({ type: 'speed', value: speed }); }, [speed]);
+
+  // Wheel zoom (non-passive so we can stop the page from scrolling).
+  useEffect(() => {
+    const cvs = canvasRef.current;
+    if (!cvs) return;
+    const onWheel = (e: WheelEvent) => {
+      const B = bundleRef.current;
+      if (!B) return;
+      e.preventDefault();
+      const rect = cvs.getBoundingClientRect();
+      const fx = (e.clientX - rect.left) / rect.width;
+      const cur = viewRef.current ?? { z0: B.domainZ0, span: B.domainLen };
+      const zA = cur.z0 + fx * cur.span;
+      const f = Math.exp(e.deltaY * 0.0015);
+      const span = clampSpan(B, cur.span * f);
+      const z0 = clampZ0(B, zA - fx * span, span);
+      viewRef.current = span >= B.domainLen ? null : { z0, span };
+      redraw();
+    };
+    cvs.addEventListener('wheel', onWheel, { passive: false });
+    return () => cvs.removeEventListener('wheel', onWheel);
+  }, [geometry.ok]);
+
+  const redraw = () => {
+    const B = bundleRef.current, cvs = canvasRef.current;
+    if (B?.latest && cvs) {
+      draw(B, cvs, B.latest, viewRef.current, meshRef.current, modelRef.current);
+    }
+  };
+
+  const zoomBy = (f: number) => {
+    const B = bundleRef.current;
+    if (!B) return;
+    const cur = viewRef.current ?? { z0: B.domainZ0, span: B.domainLen };
+    const center = cur.z0 + cur.span / 2;
+    const span = clampSpan(B, cur.span * f);
+    const z0 = clampZ0(B, center - span / 2, span);
+    viewRef.current = span >= B.domainLen ? null : { z0, span };
+    redraw();
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const B = bundleRef.current;
+    if (!B || !viewRef.current) return; // nothing to pan when fitted
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    dragRef.current = { x: e.clientX, z0: viewRef.current.z0 };
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const B = bundleRef.current, d = dragRef.current, v = viewRef.current;
+    const cvs = canvasRef.current;
+    if (!B || !d || !v || !cvs) return;
+    const rect = cvs.getBoundingClientRect();
+    const dz = (-(e.clientX - d.x) / rect.width) * v.span;
+    viewRef.current = { z0: clampZ0(B, d.z0 + dz, v.span), span: v.span };
+    redraw();
+  };
+
+  return (
+    <div className="flowfield">
+      <div className="flow-bar">
+        <button className={running ? 'active' : ''} onClick={() => setRunning(!running)}>
+          {running ? 'PAUSE' : 'RUN'}
+        </button>
+        <button onClick={() => post({ type: 'reset' })}>RESET</button>
+        <span className="flow-sep" />
+        <button className={model === 'euler' ? 'active' : ''} onClick={() => setModel('euler')}>
+          EULER
+        </button>
+        <button className={model === 'viscous' ? 'active' : ''} onClick={() => setModel('viscous')}>
+          VISCOUS-LITE
+        </button>
+        <button className={showMesh ? 'active' : ''} onClick={() => {
+          setShowMesh((value) => !value);
+          requestAnimationFrame(redraw);
+        }}>R–Z MESH</button>
+        <span className="flow-sep" />
+        {(['mach', 'pressure', 'temperature'] as FieldName[]).map((f) => (
+          <button key={f} className={field === f ? 'active' : ''} onClick={() => setField(f)}>
+            {f === 'temperature' ? 'TEMP' : f.toUpperCase()}
+          </button>
+        ))}
+        <span className="flow-sep" />
+        {(['fast', 'fine', 'ultra'] as Quality[]).map((q) => (
+          <button key={q} className={quality === q ? 'active' : ''} onClick={() => setQuality(q)}>
+            {q.toUpperCase()}
+          </button>
+        ))}
+        <span className="flow-sep" />
+        {([1, 2, 4] as const).map((s) => (
+          <button key={s} className={speed === s ? 'active' : ''} onClick={() => setSpeed(s)}>
+            {s}×
+          </button>
+        ))}
+        <span className="flow-sep" />
+        <button onClick={() => zoomBy(1.6)}>−</button>
+        <button onClick={() => zoomBy(1 / 1.6)}>+</button>
+        <button onClick={() => { viewRef.current = null; redraw(); }}>FIT</button>
+        <span className="flow-note">scroll to zoom · drag to pan</span>
+        {gas.Pa < MIN_AMBIENT_P && (
+          <span className="flow-note">· ambient clamped to {MIN_AMBIENT_P} Pa</span>
+        )}
+      </div>
+      {geometry.ok ? (
+        <canvas
+          ref={canvasRef} className="flow-canvas" width={CVS_W} height={CVS_H}
+          onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+          onPointerUp={() => { dragRef.current = null; }}
+        />
+      ) : (
+        <div className="flow-invalid">INVALID GEOMETRY — fix the contour in DESIGN view</div>
+      )}
+    </div>
+  );
+}
+
+const clampSpan = (B: Bundle, span: number): number =>
+  Math.min(B.domainLen, Math.max(8 * B.grid.dz, span));
+const clampZ0 = (B: Bundle, z0: number, span: number): number =>
+  Math.min(B.domainZ0 + B.domainLen - span, Math.max(B.domainZ0, z0));
+
+function draw(
+  B: Bundle, cvs: HTMLCanvasElement, frame: FramePayload, view: ViewWindow | null,
+  showMesh: boolean, model: FlowModel,
+): void {
+  const { grid, cfg, profile, off, img } = B;
+  const { nx, ny } = grid;
+  const buf = new Float32Array(frame.data);
+  const field = frame.field;
+
+  const paEff = Math.max(cfg.Pa, MIN_AMBIENT_P);
+  const pLo = Math.log10(paEff * 0.02);
+  const pAmbient = Math.log10(paEff);
+  const pHi = Math.log10(Math.max(cfg.P0, paEff * 10));
+  const scale = (v: number): number => {
+    if (field === 'mach') return v / 5;
+    if (field === 'pressure') {
+      const p = Math.log10(Math.max(v, 1e-2));
+      if (p <= pAmbient) {
+        return PRESSURE_AMBIENT_T * (p - pLo) / (pAmbient - pLo);
+      }
+      return PRESSURE_AMBIENT_T
+        + (1 - PRESSURE_AMBIENT_T) * (p - pAmbient) / (pHi - pAmbient);
+    }
+    return v / cfg.T0;
+  };
+  const lut = field === 'mach' ? LUTS.turbo
+    : field === 'pressure' ? LUTS.pressure : LUTS.inferno;
+  const ambientValue = field === 'mach' ? 0 : field === 'pressure' ? paEff : cfg.Ta;
+  const ai = Math.max(0, Math.min(255, Math.round(scale(ambientValue) * 255))) * 3;
+  const ambientRGB: [number, number, number] = [lut[ai], lut[ai + 1], lut[ai + 2]];
+
+  // Paint one pixel per finite-volume cell; canvas scaling handles presentation.
+  const d = img.data;
+  for (let j = 0; j < ny; j++) {
+    const row = j * nx;
+    for (let i = 0; i < nx; i++) {
+      const cell = row + i;
+      let r: number, g: number, b: number;
+      if (grid.solid[cell]) {
+        r = ambientRGB[0]; g = ambientRGB[1]; b = ambientRGB[2];
+      } else {
+        const v = buf[cell];
+        let t = scale(v) * 255;
+        if (!(t > 0)) t = 0; else if (t > 255) t = 255;
+        const li = (t | 0) * 3;
+        r = lut[li]; g = lut[li + 1]; b = lut[li + 2];
+      }
+      const yTop = ny - 1 - j, yBot = ny + j;
+      let o = (yTop * nx + i) * 4;
+      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
+      o = (yBot * nx + i) * 4;
+      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
+    }
+  }
+  off.getContext('2d')!.putImageData(img, 0, 0);
+
+  // view window (world coords); fit = whole domain
+  const v = view ?? { z0: B.domainZ0, span: B.domainLen };
+  const rViewHalf = (v.span * CVS_H) / CVS_W / 2;
+
+  const ctx = cvs.getContext('2d')!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = `rgb(${ambientRGB[0]},${ambientRGB[1]},${ambientRGB[2]})`;
+  ctx.fillRect(0, 0, CVS_W, CVS_H);
+
+  const sx0 = (v.z0 - grid.z0) / grid.dz;
+  const sw = v.span / grid.dz;
+  const srcHalf = rViewHalf / grid.dr;
+  if (srcHalf <= ny) {
+    ctx.drawImage(off, sx0, ny - srcHalf, sw, 2 * srcHalf, 0, 0, CVS_W, CVS_H);
+  } else {
+    const dstH = CVS_H * (ny / srcHalf);
+    ctx.drawImage(off, sx0, 0, sw, 2 * ny, 0, (CVS_H - dstH) / 2, CVS_W, dstH);
+  }
+
+  if (showMesh) {
+    ctx.strokeStyle = 'rgba(220, 227, 245, 0.12)';
+    ctx.lineWidth = 1;
+    const zStride = Math.max(1, Math.ceil(nx / 34));
+    const rStride = Math.max(1, Math.ceil(ny / 14));
+    ctx.beginPath();
+    for (let i = 0; i <= nx; i += zStride) {
+      const x = ((grid.z0 + i * grid.dz - v.z0) / v.span) * CVS_W;
+      ctx.moveTo(x, 0); ctx.lineTo(x, CVS_H);
+    }
+    for (let j = 0; j <= ny; j += rStride) {
+      const radius = j * grid.dr;
+      const yTop = CVS_H / 2 - (radius / rViewHalf) * (CVS_H / 2);
+      const yBottom = CVS_H - yTop;
+      ctx.moveTo(0, yTop); ctx.lineTo(CVS_W, yTop);
+      if (j > 0) { ctx.moveTo(0, yBottom); ctx.lineTo(CVS_W, yBottom); }
+    }
+    ctx.stroke();
+  }
+
+  // overlays in view coordinates
+  const px = (z: number) => ((z - v.z0) / v.span) * CVS_W;
+  const py = (r: number, sign: 1 | -1) => CVS_H / 2 - sign * (r / rViewHalf) * (CVS_H / 2);
+  const wallThickness = 2.6 * grid.dr;
+  ctx.fillStyle = '#1a2138';
+  ctx.strokeStyle = '#8b96b5';
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  for (const sign of [1, -1] as const) {
+    ctx.beginPath();
+    for (let i = 0; i < profile.n; i++) {
+      const x = px(profile.x[i]), y = py(profile.r[i], sign);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    for (let i = profile.n - 1; i >= 0; i--) {
+      ctx.lineTo(px(profile.x[i]), py(profile.r[i] + wallThickness, sign));
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#8b96b5';
+  ctx.lineWidth = 1.8;
+  for (const sign of [1, -1] as const) {
+    ctx.beginPath();
+    for (let i = 0; i < profile.n; i++) {
+      const x = px(profile.x[i]), y = py(profile.r[i], sign);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(120, 130, 168, 0.5)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([16, 6, 3, 6]);
+  ctx.beginPath();
+  ctx.moveTo(0, CVS_H / 2); ctx.lineTo(CVS_W, CVS_H / 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.font = '15px ui-monospace, "SF Mono", Consolas, monospace';
+  ctx.fillStyle = '#ffa02e';
+  ctx.fillText(`t = ${(frame.t * 1000).toFixed(2)} ms`, 44, 34);
+  ctx.fillStyle = '#7b87a8';
+  const modelLabel = model === 'euler'
+    ? 'EULER · INVISCID'
+    : 'NAVIER–STOKES-LITE · νEFF 1.5e-3 · Pr 0.72';
+  ctx.fillText(
+    `${field.toUpperCase()} · R–Z AXISYMMETRIC · ${modelLabel} · ${grid.nx}×${grid.ny} (${grid.nx * grid.ny} CELLS) · ${Math.round(B.lastFrame.sps)} steps/s`,
+    44, 56,
+  );
+  if (frame.t < 0.0025) {
+    ctx.fillStyle = 'rgba(8, 12, 25, 0.82)';
+    ctx.fillRect(CVS_W - 358, 18, 314, 28);
+    ctx.strokeStyle = 'rgba(255, 160, 46, 0.5)';
+    ctx.strokeRect(CVS_W - 358, 18, 314, 28);
+    ctx.fillStyle = '#d7a35d';
+    ctx.fillText('STARTUP TRANSIENT · WAVEFRONT', CVS_W - 340, 38);
+  }
+  ctx.fillStyle = '#7b87a8';
+  ctx.fillText('OPENRPL — FLOWFIELD', CVS_W - 220, CVS_H - 20);
+}
