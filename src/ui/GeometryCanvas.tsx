@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { ControlPoint, GeometryResult } from '../physics/geometry';
 import type { EngineSolution } from '../physics/engine';
 import type { PlumeModel } from '../physics/plume';
@@ -15,8 +15,40 @@ interface Props {
 
 const VB_W = 1000, VB_H = 520, PAD = 70;
 const M_SCALE_MAX = 5; // Mach value mapped to top of colormap
-const ANIM = typeof matchMedia !== 'undefined'
-  && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Turbulence texture: soft, axially stretched streaks on a tile that wraps in
+// both directions, so translating it by exactly one tile width loops without
+// a seam. Scrolled downstream by CSS inside the plume clip, it reads as gas
+// convecting through a steady envelope.
+const STREAK_W = 240, STREAK_H = 96;
+const streakTile: string = (() => {
+  if (typeof document === 'undefined') return '';
+  const c = document.createElement('canvas');
+  c.width = STREAK_W; c.height = STREAK_H;
+  const g = c.getContext('2d');
+  if (!g) return '';
+  let seed = 1234567;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (let n = 0; n < 70; n++) {
+    const x = rand() * STREAK_W, y = rand() * STREAK_H;
+    const len = 18 + rand() * 60, thick = 2 + rand() * 5;
+    const a = 0.08 + rand() * 0.22;
+    for (const dx of [-STREAK_W, 0, STREAK_W]) {
+      for (const dy of [-STREAK_H, 0, STREAK_H]) {
+        g.save();
+        g.translate(x + dx, y + dy);
+        g.scale(len / thick, 1);
+        const grad = g.createRadialGradient(0, 0, 0, 0, 0, thick);
+        grad.addColorStop(0, `rgba(255, 244, 222, ${a})`);
+        grad.addColorStop(1, 'rgba(255, 244, 222, 0)');
+        g.fillStyle = grad;
+        g.fillRect(-thick, -thick, 2 * thick, 2 * thick);
+        g.restore();
+      }
+    }
+  }
+  return c.toDataURL();
+})();
 
 function smoothPath(pts: { x: number; y: number }[]): string {
   if (pts.length < 3) {
@@ -35,22 +67,8 @@ function smoothPath(pts: { x: number; y: number }[]): string {
 export function GeometryCanvas({ points, onChange, geometry, solution, plume, fire }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<number | null>(null);
-  const [phase, setPhase] = useState(0);
 
   const firing = fire !== null;
-  const plumeAlive = geometry.ok && !!plume && plume.nodes.length > 1;
-
-  // Exhaust motion: traveling-wave wobble on the envelope, advanced by a cheap
-  // interval instead of SVG filters (feTurbulence/feGaussianBlur rasterize on
-  // the CPU every frame and were the main source of page lag).
-  useEffect(() => {
-    if (!ANIM || !plumeAlive) return;
-    const id = window.setInterval(
-      () => setPhase((p) => (p + 1) % 1_000_000),
-      firing ? 40 : 90,
-    );
-    return () => window.clearInterval(id);
-  }, [plumeAlive, firing]);
 
   // World -> view transform; horizontal space is reserved for the plume so the
   // framing doesn't jump when regimes change mid-firing.
@@ -136,9 +154,10 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
       })
     : [];
 
-  // Plume envelopes (world x measured from the exit plane): densified node
-  // radii with a traveling-wave wobble — structures convect downstream like a
-  // real jet, at path-regen cost only (no SVG filters).
+  // Plume envelopes (world x measured from the exit plane). The envelope is
+  // the steady shock-cell shape from the plume model — real jets hold their
+  // cell structure still; the motion is gas convecting through it (streak
+  // texture below), not the boundary snaking around.
   const xe = profile ? profile.x[profile.n - 1] : 0;
   const exitColor = solution ? inferno(solution.Me / M_SCALE_MAX) : 'rgb(0,0,0)';
   const plumeReserve = 1.2 * xSpan;
@@ -147,42 +166,59 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
   if (profile && plume && plume.nodes.length > 1) {
     const reWorld = Math.max(1e-6, profile.r[profile.n - 1]);
     const nodes = plume.nodes;
+    // cosine easing between nodes: smooth necks and barrels, no kinks
     const rAt = (xw: number): number => {
       if (xw <= nodes[0].x) return nodes[0].r;
       for (let i = 1; i < nodes.length; i++) {
         if (xw <= nodes[i].x) {
           const f = (xw - nodes[i - 1].x) / Math.max(1e-9, nodes[i].x - nodes[i - 1].x);
-          return nodes[i - 1].r + (nodes[i].r - nodes[i - 1].r) * f;
+          const e = (1 - Math.cos(Math.PI * f)) / 2;
+          return nodes[i - 1].r + (nodes[i].r - nodes[i - 1].r) * e;
         }
       }
       return nodes[nodes.length - 1].r;
     };
-    // ONE shared wobble field for every layer: layers are scaled copies of the
-    // same wobbled radius, so their edges nest — they can never cross — and the
-    // scale factor itself tapers in from exactly 1 at the lip, so every layer
-    // meets the nozzle exit flush with the hardware.
-    const ph = phase * 0.55;
-    const wobbled = (xw: number): number => {
-      const r = rAt(xw);
-      if (!ANIM) return r;
-      const s = xw / reWorld;
-      const grow = Math.min(1, s / 1.6); // attached at the lip
-      const amp = (firing ? 1.6 : 1) * (1 + 0.25 * Math.sin(0.13 * ph)); // slow breathing
-      return r * (1
-        + 0.05 * amp * grow * Math.sin(1.9 * s - ph)
-        + 0.028 * amp * grow * Math.sin(4.7 * s + 1.7 - 1.73 * ph));
+    // Smooth trend: the cell-by-cell necking averaged over one shock-cell
+    // wavelength, pinned to the exit radius at the lip. The shock structure
+    // shows in the core; the outer boundary is a smooth mixing layer.
+    const Lf = plume.length;
+    const lambda = nodes.length > 3 ? Math.max(1e-9, nodes[2].x - nodes[0].x) : Lf / 4;
+    const NS = 240;
+    const raw = new Float64Array(NS + 1);
+    for (let i = 0; i <= NS; i++) raw[i] = rAt((i / NS) * Lf);
+    const half = Math.max(1, Math.round((lambda / Lf) * NS / 2));
+    const smooth = new Float64Array(NS + 1);
+    for (let i = 0; i <= NS; i++) {
+      let sum = 0, cnt = 0;
+      for (let j = Math.max(0, i - half); j <= Math.min(NS, i + half); j++) { sum += raw[j]; cnt++; }
+      smooth[i] = sum / cnt;
+    }
+    const at = (arr: Float64Array, xw: number): number => {
+      const t = Math.max(0, Math.min(NS, (xw / Lf) * NS));
+      const i = Math.min(NS - 1, Math.floor(t)), f = t - i;
+      return arr[i] * (1 - f) + arr[i + 1] * f;
     };
-    const env = (rScale: number, lengthFrac: number): string => {
-      const L = plume.length * lengthFrac;
-      const M = 26;
+    const re0 = raw[0];
+    const trendAt = (xw: number): number => {
+      const pin = Math.min(1, xw / (0.5 * lambda));
+      const e = (1 - Math.cos(Math.PI * pin)) / 2;
+      return re0 + (at(smooth, xw) - re0) * e;
+    };
+
+    // Layers never cross: every layer is trend + modulation × (raw − trend),
+    // scaled out from exactly 1 at the lip, so all meet the exit flush.
+    const env = (rScale: number, lengthFrac: number, mod: number, spread: number): string => {
+      const L = Lf * lengthFrac;
+      const M = 64;
       const top: { x: number; y: number }[] = [];
       const bot: { x: number; y: number }[] = [];
       for (let s = 0; s <= M; s++) {
         const xw = (s / M) * L;
-        const fanIn = Math.min(1, (xw / reWorld) / 1.2);   // layer scale grows from the lip
-        const layerScale = 1 + (rScale - 1) * (rScale > 1 ? fanIn : 1);
-        const taper = lengthFrac < 1 && s === M ? 0.3 : 1; // close short envelopes
-        const r = wobbled(xw) * layerScale * taper;
+        const fanIn = Math.min(1, (xw / reWorld) / 1.2);
+        const layerScale = 1 + (rScale - 1) * (rScale > 1 ? fanIn : 1) + spread * (xw / Lf);
+        const taper = lengthFrac < 1 ? 1 - 0.7 * Math.pow(s / M, 3) : 1; // close short envelopes
+        const tr = trendAt(xw);
+        const r = (tr + mod * (at(raw, xw) - tr)) * layerScale * taper;
         const xv = sx(xe + psf * xw);
         top.push({ x: xv, y: cy - r * k });
         bot.push({ x: xv, y: cy + r * k });
@@ -190,10 +226,10 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
       bot.reverse();
       return `${smoothPath(top)} ${smoothPath(bot).replace(/^M/, 'L')} Z`;
     };
-    plumeBody = env(1, 1);
-    plumeMid = env(1.12, 1);
-    plumeHalo = env(1.26, 1);
-    corePath = env(0.45, 0.72);
+    plumeBody = env(1, 1, 0.3, 0);
+    plumeMid = env(1.12, 1, 0, 0.12);
+    plumeHalo = env(1.26, 1, 0, 0.3);
+    corePath = env(0.45, 0.72, 0.85, 0);
   }
 
   const engineOn = solution && solution.regime !== 'no-flow' && solution.regime !== 'unchoked';
@@ -265,21 +301,65 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
         <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
           <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#161d36" strokeWidth="1" />
         </pattern>
+        <pattern id="streaks" width={STREAK_W} height={STREAK_H} patternUnits="userSpaceOnUse">
+          <image href={streakTile} width={STREAK_W} height={STREAK_H} />
+        </pattern>
+        <pattern id="streaksWide" width={STREAK_W} height={STREAK_H} patternUnits="userSpaceOnUse"
+          patternTransform="scale(1.6 1.3)">
+          <image href={streakTile} width={STREAK_W} height={STREAK_H} />
+        </pattern>
+        {/* streak visibility: clipped to the envelope, fading downstream */}
+        <linearGradient
+          id="streakFade" gradientUnits="userSpaceOnUse"
+          x1={sx(xe)} x2={sx(xe + psf * (plume?.length ?? 1))} y1="0" y2="0"
+        >
+          <stop offset="0%" stopColor="#fff" />
+          <stop offset="55%" stopColor="#777" />
+          <stop offset="100%" stopColor="#000" />
+        </linearGradient>
+        <mask id="plumeStreakMask" maskUnits="userSpaceOnUse" x="0" y="0" width={VB_W} height={VB_H}>
+          <path d={plumeBody} fill="url(#streakFade)" />
+        </mask>
+        <mask id="coreStreakMask" maskUnits="userSpaceOnUse" x="0" y="0" width={VB_W} height={VB_H}>
+          <path d={corePath} fill="url(#streakFade)" />
+        </mask>
       </defs>
 
       <rect width={VB_W} height={VB_H} fill="url(#grid)" />
 
       <g className={firing ? 'rumble' : undefined}>
-        {/* exhaust: stacked wobbled envelopes make a filter-free soft edge,
-            white-hot core, then Mach disks with gradient halos */}
+        {/* exhaust: nested envelopes make a filter-free soft edge; turbulent
+            streaks convect through it (slower in the outer shear layer, fast
+            in the core); white-hot core; then Mach disks with gradient halos */}
+        {plumeBody && (() => {
+          const x0 = sx(xe) - STREAK_W * 1.6;
+          const w = psf * (plume?.length ?? 0) * k + STREAK_W * 3.2;
+          const h = 4 * (rMax + tw) * k;
+          return (
+            <g>
+              <path d={plumeHalo} fill="url(#plumeGrad)" opacity="0.14" />
+              <path d={plumeMid} fill="url(#plumeGrad)" opacity="0.26" />
+              <path d={plumeBody} fill="url(#plumeGrad)" opacity="0.85" />
+              {engineOn && (
+                <g mask="url(#plumeStreakMask)">
+                  <rect className="exhaust-flow wide" x={x0} y={cy - h / 2} width={w} height={h}
+                    fill="url(#streaksWide)" />
+                </g>
+              )}
+              {corePath && engineOn && (
+                <path d={corePath} fill="url(#coreGrad)" />
+              )}
+              {corePath && engineOn && (
+                <g mask="url(#coreStreakMask)">
+                  <rect className="exhaust-flow core" x={x0} y={cy - h / 2} width={w} height={h}
+                    fill="url(#streaks)" />
+                </g>
+              )}
+            </g>
+          );
+        })()}
         {plumeBody && (
           <g>
-            <path d={plumeHalo} fill="url(#plumeGrad)" opacity="0.14" />
-            <path d={plumeMid} fill="url(#plumeGrad)" opacity="0.26" />
-            <path d={plumeBody} fill="url(#plumeGrad)" opacity="0.85" />
-            {corePath && engineOn && (
-              <path d={corePath} fill="url(#coreGrad)" />
-            )}
             {plume!.diamonds.map((d, i) => {
               const cxx = sx(xe + psf * d.x), rr = 0.55 * d.r * k, dx = 1.1 * rr;
               const pts = `${(cxx - dx).toFixed(1)},${cy} ${cxx.toFixed(1)},${(cy - rr).toFixed(1)} ${(cxx + dx).toFixed(1)},${cy} ${cxx.toFixed(1)},${(cy + rr).toFixed(1)}`;

@@ -180,9 +180,27 @@ input[type="range"]::-moz-range-thumb {
 
   @keyframes shimmer { 0%, 100% { opacity: 0.55; } 50% { opacity: 0.8; } }
   .plume-glow { animation: shimmer 2.4s ease-in-out infinite; }
-  .diamond-core { animation: shimmer 1.7s ease-in-out infinite; }
   .geometry-canvas.firing .plume-glow { animation-duration: 0.45s; }
-  .geometry-canvas.firing .diamond-core { animation-duration: 0.35s; }
+
+  /* Mach disks are standing shocks: they hold position and only flicker
+     slightly, irregularly — no rhythmic pulsing. */
+  @keyframes disk-flicker {
+    0% { opacity: 0.70; } 17% { opacity: 0.64; } 31% { opacity: 0.73; }
+    52% { opacity: 0.66; } 68% { opacity: 0.72; } 84% { opacity: 0.63; }
+    100% { opacity: 0.70; }
+  }
+  .diamond-core { animation: disk-flicker 0.9s linear infinite; }
+  .geometry-canvas.firing .diamond-core { animation-duration: 0.45s; }
+
+  /* Gas convecting through the steady envelope: the streak texture scrolls
+     downstream by exactly one tile per loop (seamless). The core moves faster
+     than the outer shear layer, as in a real jet. */
+  @keyframes exhaust-flow-core { to { transform: translateX(240px); } }
+  @keyframes exhaust-flow-wide { to { transform: translateX(384px); } }
+  .exhaust-flow.core { animation: exhaust-flow-core 0.55s linear infinite; }
+  .exhaust-flow.wide { animation: exhaust-flow-wide 1.6s linear infinite; }
+  .geometry-canvas.firing .exhaust-flow.core { animation-duration: 0.32s; }
+  .geometry-canvas.firing .exhaust-flow.wide { animation-duration: 0.95s; }
 
   .ctl-pt { transition: r 130ms ease; }
   .ctl-pt:hover { r: 8px; }
