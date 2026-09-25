@@ -33,6 +33,28 @@ const QUALITY: Record<Quality, { nx: number; ny: number }> = {
 const PLUME_FRACTION = 5.0;   // long domain: watch the jet run far past the exit
 const CVS_W = 1200, CVS_H = 620;
 const PRESSURE_DECADES = 1.5; // ± decades of log10(p/Pa) across the diverging palette
+const BODY_RGB: [number, number, number] = [42, 51, 82];
+
+// Engineering-drawing section hatch: marks the engine as cut solid material,
+// readable against every field palette.
+let hatchCache: CanvasPattern | null = null;
+function bodyHatch(ctx: CanvasRenderingContext2D): CanvasPattern | null {
+  if (hatchCache) return hatchCache;
+  const tile = document.createElement('canvas');
+  tile.width = 10; tile.height = 10;
+  const t = tile.getContext('2d')!;
+  t.fillStyle = `rgb(${BODY_RGB[0]},${BODY_RGB[1]},${BODY_RGB[2]})`;
+  t.fillRect(0, 0, 10, 10);
+  t.strokeStyle = 'rgba(139, 150, 181, 0.45)';
+  t.lineWidth = 1;
+  t.beginPath();
+  t.moveTo(-1, 11); t.lineTo(11, -1);
+  t.moveTo(-1, 1); t.lineTo(1, -1);
+  t.moveTo(9, 11); t.lineTo(11, 9);
+  t.stroke();
+  hatchCache = ctx.createPattern(tile, 'repeat');
+  return hatchCache;
+}
 
 // 256-entry colormap LUTs: ~10x cheaper than per-pixel polynomial evaluation.
 const LUTS: Record<'turbo' | 'inferno' | 'pressure', Uint8Array> = (() => {
@@ -297,7 +319,7 @@ function draw(
       const cell = row + i;
       let r: number, g: number, b: number;
       if (grid.solid[cell]) {
-        r = ambientRGB[0]; g = ambientRGB[1]; b = ambientRGB[2];
+        r = BODY_RGB[0]; g = BODY_RGB[1]; b = BODY_RGB[2];
       } else {
         const v = buf[cell];
         let t = scale(v) * 255;
@@ -357,9 +379,12 @@ function draw(
   // overlays in view coordinates
   const px = (z: number) => ((z - v.z0) / v.span) * CVS_W;
   const py = (r: number, sign: 1 | -1) => CVS_H / 2 - sign * (r / rViewHalf) * (CVS_H / 2);
-  const wallThickness = 2.6 * grid.dr;
-  ctx.fillStyle = '#1a2138';
-  ctx.strokeStyle = '#8b96b5';
+
+  // Engine body, drawn to the same geometry the solver walls off: everything
+  // outside the gas-side contour, upstream of the exit plane, ending in a flat
+  // base. Extends past the canvas edge; the canvas clips it.
+  const ze = profile.x[profile.n - 1];
+  const rFar = ny * grid.dr * 2;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   for (const sign of [1, -1] as const) {
@@ -368,14 +393,14 @@ function draw(
       const x = px(profile.x[i]), y = py(profile.r[i], sign);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
-    for (let i = profile.n - 1; i >= 0; i--) {
-      ctx.lineTo(px(profile.x[i]), py(profile.r[i] + wallThickness, sign));
-    }
+    ctx.lineTo(px(ze), py(rFar, sign));
+    ctx.lineTo(px(grid.z0) - 20, py(rFar, sign));
+    ctx.lineTo(px(grid.z0) - 20, py(profile.r[0], sign));
     ctx.closePath();
+    ctx.fillStyle = bodyHatch(ctx) ?? `rgb(${BODY_RGB[0]},${BODY_RGB[1]},${BODY_RGB[2]})`;
     ctx.fill();
-    ctx.stroke();
   }
-  ctx.strokeStyle = '#8b96b5';
+  ctx.strokeStyle = '#aab4d4';
   ctx.lineWidth = 1.8;
   for (const sign of [1, -1] as const) {
     ctx.beginPath();
@@ -383,6 +408,7 @@ function draw(
       const x = px(profile.x[i]), y = py(profile.r[i], sign);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
+    ctx.lineTo(px(ze), py(rFar, sign)); // base face at the exit plane
     ctx.stroke();
   }
   ctx.strokeStyle = 'rgba(120, 130, 168, 0.5)';

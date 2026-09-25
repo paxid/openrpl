@@ -1,26 +1,36 @@
 import type { Profile } from '../physics/geometry';
 import type { Grid2D } from './euler2d';
 
+export type BodyModel = 'base' | 'thin';
+
 export interface GridOptions {
   nx?: number;            // axial cells
   ny?: number;            // radial cells (half-plane; display mirrors)
   plumeFraction?: number; // extra domain beyond the exit, as a fraction of nozzle length
   rMargin?: number;       // radial headroom over the largest radius
-  wallCells?: number;     // wall band thickness in cells
+  body?: BodyModel;
+  wallCells?: number;     // wall band thickness in cells ('thin' body only)
 }
 
 /**
- * Build the solver grid from a drawn contour. The engine wall is a THIN solid
- * band along the contour, so the exterior of the nozzle is open ambient air:
- * the startup blast diffracts around the exit lip, the starting vortex curls
- * into the surroundings, and the jet entrains the whole box — not just the
- * direct path. The first few columns inside the chamber are reservoir cells.
+ * Build the solver grid from a drawn contour. The first few columns inside the
+ * chamber are reservoir cells.
+ *
+ * body 'base' (default): the engine is a solid body — every cell outside the
+ * gas-side contour upstream of the exit plane is wall, ending in a flat base
+ * at the exit plane. Exhaust leaving the lip cannot flow back around the
+ * nozzle; the fluid domain is the nozzle interior plus the whole box
+ * downstream of the base, where the jet entrains ambient air.
+ *
+ * body 'thin': a thin wall band along the contour with open air outside
+ * (a nozzle hanging free on a test stand).
  */
 export function buildGrid(profile: Profile, opts: GridOptions = {}): Grid2D {
   const nx = opts.nx ?? 176;
   const ny = opts.ny ?? 56;
   const plumeFraction = opts.plumeFraction ?? 0.8;
   const rMargin = opts.rMargin ?? 2.0;
+  const body = opts.body ?? 'base';
   const wallCells = opts.wallCells ?? 2;
 
   const z0 = profile.x[0];
@@ -42,10 +52,10 @@ export function buildGrid(profile: Profile, opts: GridOptions = {}): Grid2D {
     return profile.r[i] * (1 - f) + profile.r[i + 1] * f;
   };
 
-  const tWall = wallCells * dr;
+  const tWall = body === 'base' ? Infinity : wallCells * dr;
   for (let i = 0; i < nx; i++) {
     const zc = z0 + (i + 0.5) * dz;
-    if (zc > ze) continue; // plume region: fully open
+    if (zc > ze) continue; // downstream of the exit plane: open fluid
     const rw = wallR(zc);
     for (let j = 0; j < ny; j++) {
       const rc = (j + 0.5) * dr;

@@ -19,7 +19,7 @@ describe('grid construction from the drawn contour', () => {
     }
     expect(solids).toBeGreaterThan(100);
     expect(inflows).toBeGreaterThan(5);
-    // exterior of the nozzle exists but most of the domain is fluid
+    // the body sits upstream of the exit plane; most of the domain is fluid
     expect(solids).toBeLessThan(0.5 * grid.nx * grid.ny);
   });
 
@@ -37,11 +37,43 @@ describe('grid construction from the drawn contour', () => {
     expect(Math.abs(openR - rThroat) / rThroat).toBeLessThan(0.25);
   });
 
-  it('exterior of the thin wall is open ambient air (not a solid block)', () => {
-    const zLen = grid.nx * grid.dz;
-    const iThroat = Math.round(((profile.xThroat - grid.z0) / zLen) * grid.nx);
-    // top row above the engine at the throat column must be fluid
-    expect(grid.solid[(grid.ny - 1) * grid.nx + iThroat]).toBe(0);
+  it('engine is a solid body: everything outside the gas path upstream of the exit is wall', () => {
+    const ze = profile.x[profile.n - 1];
+    for (let i = 0; i < grid.nx; i++) {
+      const zc = grid.z0 + (i + 0.5) * grid.dz;
+      if (zc > ze) break;
+      // find the first wall cell in this column; nothing above it may be fluid
+      let j = 0;
+      while (j < grid.ny && !grid.solid[j * grid.nx + i]) j++;
+      for (; j < grid.ny; j++) expect(grid.solid[j * grid.nx + i]).toBe(1);
+    }
+  });
+
+  it('no fluid face connects the nozzle interior to the outside upstream of the exit', () => {
+    // with a solid body there is no outside upstream of the exit plane at all:
+    // every fluid cell there must lie inside the gas-side contour
+    const ze = profile.x[profile.n - 1];
+    const z0 = profile.x[0];
+    const wallR = (z: number) => {
+      const t = ((z - z0) / (ze - z0)) * (profile.n - 1);
+      const i = Math.max(0, Math.min(profile.n - 2, Math.floor(t)));
+      const f = Math.max(0, Math.min(1, t - i));
+      return profile.r[i] * (1 - f) + profile.r[i + 1] * f;
+    };
+    for (let i = 0; i < grid.nx; i++) {
+      const zc = grid.z0 + (i + 0.5) * grid.dz;
+      if (zc > ze) break;
+      for (let j = 0; j < grid.ny; j++) {
+        if (!grid.solid[j * grid.nx + i]) expect((j + 0.5) * grid.dr).toBeLessThan(wallR(zc));
+      }
+    }
+  });
+
+  it("'thin' body keeps open air outside the wall (free test-stand nozzle)", () => {
+    const thin = buildGrid(profile, { nx: 120, ny: 40, plumeFraction: 0.6, body: 'thin' });
+    const zLen = thin.nx * thin.dz;
+    const iThroat = Math.round(((profile.xThroat - thin.z0) / zLen) * thin.nx);
+    expect(thin.solid[(thin.ny - 1) * thin.nx + iThroat]).toBe(0);
   });
 
   it('plume region (beyond the exit) is fully open', () => {
