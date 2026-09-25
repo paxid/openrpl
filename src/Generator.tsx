@@ -1,153 +1,18 @@
 import { useMemo, useState } from 'react';
-import { solveEngine, type EngineSolution } from './physics/engine';
-import {
-  bellPreset,
-  buildProfile,
-  compactPreset,
-  conicalPreset,
-  vacuumBellPreset,
-  type ControlPoint,
-  type Profile,
-} from './physics/geometry';
 import { PROPELLANTS } from './physics/propellants';
+import {
+  ATMOSPHERES, PRESSURE_STEPS, SEARCH_POINTS, SHAPES, optimize,
+  type Candidate, type Goal, type RunConfig,
+} from './physics/synthesis';
 import { fmtForce, fmtNum, fmtPressure } from './ui/format';
-import './chatgpt.css';
-
-type Goal = 'efficiency' | 'balanced' | 'compact';
-
-interface Candidate {
-  name: string;
-  points: ControlPoint[];
-  profile: Profile;
-  solution: EngineSolution;
-  pressure: number;
-  scale: number;
-  throatDiameter: number;
-  exitDiameter: number;
-  length: number;
-  momentumThrust: number;
-  pressureThrust: number;
-  score: number;
-  fit: number;
-}
-
-interface RunConfig {
-  id: number;
-  goal: Goal;
-  propellant: string;
-  atmosphere: string;
-  targetThrustKn: number;
-  maxPressureMpa: number;
-  maxThroatMm: number;
-}
+import './generator.css';
 
 const GENERATED_KEY = 'openrpl-generated-candidate';
-const SHAPES = [
-  { name: 'Compact sea-level nozzle', family: 'SHORT CONTOUR', points: compactPreset() },
-  { name: 'Conical nozzle', family: 'ROBUST BASELINE', points: conicalPreset() },
-  { name: '80% bell nozzle', family: 'OPTIMIZED BELL', points: bellPreset() },
-  { name: 'Vacuum bell nozzle', family: 'HIGH EXPANSION', points: vacuumBellPreset() },
-];
-const ATMOSPHERES = [
-  { name: 'Sea level', pressure: 101325, note: '101.3 kPa' },
-  { name: '10 km altitude', pressure: 26436, note: '26.4 kPa' },
-  { name: '25 km altitude', pressure: 2549, note: '2.55 kPa' },
-  { name: 'Vacuum', pressure: 0, note: '0 Pa' },
-];
 const GOAL_COPY: Record<Goal, string> = {
   efficiency: 'Maximize modeled specific impulse and expansion quality.',
   balanced: 'Trade efficiency against pressure, length, and packaging.',
   compact: 'Minimize envelope and exit diameter while preserving performance.',
 };
-
-const clamp = (value: number, low: number, high: number) =>
-  Math.min(high, Math.max(low, value));
-
-function evaluateCandidate(
-  candidate: Omit<Candidate, 'score' | 'fit'>,
-  goal: Goal,
-  maxPressure: number,
-  maxThroat: number,
-): Pick<Candidate, 'score' | 'fit'> {
-  const { solution, pressure, length, exitDiameter, throatDiameter } = candidate;
-  const pressureUse = pressure / maxPressure;
-  const oversize = Math.max(0, throatDiameter / maxThroat - 1);
-  const exitMismatch = solution.Pa > 0
-    ? Math.abs(Math.log(Math.max(solution.Pe, 1) / solution.Pa))
-    : 0;
-  const regimeCost = solution.separationWarning ? 260
-    : solution.regime === 'shock-in-nozzle' ? 320
-      : solution.regime === 'overexpanded' ? 14 : 0;
-
-  let score: number;
-  if (goal === 'efficiency') {
-    score = solution.isp * 4.2 + solution.cf * 22 - exitMismatch * 10
-      - pressureUse * 4 - oversize * 400 - regimeCost;
-  } else if (goal === 'compact') {
-    score = solution.isp * 1.45 + solution.cf * 12 - length * 150
-      - exitDiameter * 0.38 - pressureUse * 5 - oversize * 520 - regimeCost;
-  } else {
-    score = solution.isp * 2.5 + solution.cf * 25 - length * 42
-      - exitDiameter * 0.13 - pressureUse * 8 - exitMismatch * 5
-      - oversize * 460 - regimeCost;
-  }
-
-  const packagingFit = clamp(100 - oversize * 180, 0, 100);
-  const expansionFit = solution.Pa === 0 ? 96 : clamp(100 - exitMismatch * 34, 0, 100);
-  const regimeFit = solution.separationWarning ? 42
-    : solution.regime === 'shock-in-nozzle' ? 25
-      : solution.regime === 'overexpanded' ? 82 : 96;
-  const fit = Math.round(0.5 * packagingFit + 0.3 * expansionFit + 0.2 * regimeFit);
-  return { score, fit };
-}
-
-function optimize(run: RunConfig, ambientPressure: number): Candidate[] {
-  const propellant = PROPELLANTS.find((item) => item.id === run.propellant) ?? PROPELLANTS[0];
-  const targetThrust = Math.max(100, run.targetThrustKn * 1000);
-  const maxPressure = Math.max(2e5, run.maxPressureMpa * 1e6);
-  const maxThroat = Math.max(5, run.maxThroatMm);
-  const candidates: Candidate[] = [];
-
-  for (const shape of SHAPES) {
-    const geometry = buildProfile(shape.points);
-    if (!geometry.ok) continue;
-
-    for (let step = 0; step < 40; step++) {
-      const pressure = Math.max(2e5, maxPressure * (0.16 + 0.84 * step / 39));
-      const raw = solveEngine(geometry.profile, {
-        P0: pressure,
-        T0: propellant.Tc,
-        gamma: propellant.gamma,
-        mw: propellant.mw,
-        Pa: ambientPressure,
-      });
-      if (raw.thrust <= 0 || raw.regime === 'no-flow' || raw.regime === 'unchoked') continue;
-
-      const scale = Math.sqrt(targetThrust / raw.thrust);
-      const areaScale = scale * scale;
-      const throatRadius = geometry.profile.r[geometry.profile.throatIndex] * scale;
-      const exitRadius = geometry.profile.r[geometry.profile.n - 1] * scale;
-      const mdot = raw.mdot * areaScale;
-      const momentumThrust = mdot * raw.Ve;
-      const pressureThrust = (raw.Pe - ambientPressure) * geometry.profile.Ae * areaScale;
-      const base: Omit<Candidate, 'score' | 'fit'> = {
-        name: shape.name,
-        points: shape.points,
-        profile: geometry.profile,
-        solution: { ...raw, thrust: raw.thrust * areaScale, mdot },
-        pressure,
-        scale,
-        throatDiameter: throatRadius * 2000,
-        exitDiameter: exitRadius * 2000,
-        length: (geometry.profile.x[geometry.profile.n - 1] - geometry.profile.x[0]) * scale,
-        momentumThrust,
-        pressureThrust,
-      };
-      candidates.push({ ...base, ...evaluateCandidate(base, run.goal, maxPressure, maxThroat) });
-    }
-  }
-  return candidates.sort((a, b) => b.score - a.score).slice(0, 5);
-}
 
 function Contour({ candidate }: { candidate: Candidate }) {
   const points = candidate.points;
@@ -208,7 +73,7 @@ function exitAssessment(candidate: Candidate): string {
   return `Near matched · Pe/Pa ${ratio.toFixed(2)}`;
 }
 
-export default function ChatGPTGenerator() {
+export default function Generator() {
   const [goal, setGoal] = useState<Goal>('balanced');
   const [propellant, setPropellant] = useState('lox-rp1');
   const [atmosphere, setAtmosphere] = useState('Sea level');
@@ -258,7 +123,7 @@ export default function ChatGPTGenerator() {
       <header className="generator-header">
         <a className="generator-brand" href="/">OPENRPL <span>/ SYNTHESIS LAB</span></a>
         <nav className="generator-nav" aria-label="Workbench views">
-          <a href="/">DESIGN</a><a href="/?view=flowfield">FLOWFIELD</a><a className="active" href="/chatgpt">GENERATE</a>
+          <a href="/">DESIGN</a><a href="/?view=flowfield">FLOWFIELD</a><a className="active" href="/generate">GENERATE</a>
         </nav>
         <div className="generator-status"><i /> SOLVER STACK READY</div>
       </header>
@@ -270,8 +135,8 @@ export default function ChatGPTGenerator() {
           <p>Search geometry and pressure space with the complete quasi-1D off-design solver, then launch the selected result directly into transient Design or axisymmetric CFD.</p>
         </div>
         <div className="hero-ledger">
-          <div><strong>4</strong><span>CONTOUR FAMILIES</span></div>
-          <div><strong>160</strong><span>OPERATING POINTS</span></div>
+          <div><strong>{SHAPES.length}</strong><span>CONTOUR FAMILIES</span></div>
+          <div><strong>{SEARCH_POINTS}</strong><span>OPERATING POINTS</span></div>
           <div><strong>6</strong><span>FLOW REGIMES</span></div>
         </div>
       </section>
@@ -309,7 +174,7 @@ export default function ChatGPTGenerator() {
           </div>
 
           <button className="generate-button" onClick={submit}>RUN DESIGN SEARCH <span>↗</span></button>
-          <div className="search-footprint"><span /> FULL OFF-DESIGN SOLVE · 40 PRESSURES × 4 CONTOURS</div>
+          <div className="search-footprint"><span /> FULL OFF-DESIGN SOLVE · {PRESSURE_STEPS} PRESSURES × {SHAPES.length} CONTOURS</div>
         </section>
 
         <section className="generator-panel generator-result">
@@ -368,7 +233,7 @@ export default function ChatGPTGenerator() {
               <div className="why-box"><div>ENGINEERING READOUT</div><p>The solver selected ε={fmtNum(selected.solution.epsilon, 1)} at {fmtPressure(selected.pressure)}. Geometric similarity scales the throat to {fmtNum(selected.throatDiameter, 1)} mm while preserving the complete station-by-station Mach, pressure, and temperature solution.</p></div>
 
               <div className="alternatives">
-                <div className="alternatives-title">RANKED TRADE SPACE</div>
+                <div className="alternatives-title">RANKED TRADE SPACE · BEST OPERATING POINT PER CONTOUR FAMILY</div>
                 {results.map((candidate, index) => (
                   <button className={`alternative-row${index === selectedIndex ? ' active' : ''}`} key={`${candidate.name}-${candidate.pressure}`} onClick={() => setSelectedIndex(index)}>
                     <span>{String(index + 1).padStart(2, '0')}</span><strong>{candidate.name}</strong><em>{candidate.fit} fit</em><em>{fmtNum(candidate.solution.isp, 1)} s</em><em>{fmtPressure(candidate.pressure)}</em>
@@ -383,7 +248,7 @@ export default function ChatGPTGenerator() {
       <section className="physics-stack">
         <div className="stack-heading"><span>03</span><div><strong>Solver stack</strong><p>Progressive fidelity without pretending a browser is a supercomputer.</p></div></div>
         <div className="stack-grid">
-          <article><b>01</b><span>ACTIVE IN SEARCH</span><h3>Full quasi-1D</h3><p>All six operating regimes, choking, normal shocks, separation warnings, pressure thrust, and station distributions.</p><em>160 solves / search</em></article>
+          <article><b>01</b><span>ACTIVE IN SEARCH</span><h3>Full quasi-1D</h3><p>All six operating regimes, choking, normal shocks, separation warnings, pressure thrust, and station distributions.</p><em>{SEARCH_POINTS} solves / search</em></article>
           <article><b>02</b><span>WORKBENCH CFD</span><h3>Axisymmetric Euler</h3><p>A finite-volume R–Z half-plane is revolved mathematically around the centerline, replacing millions of redundant 3D cells.</p><em>12k–51k cells</em></article>
           <article><b>03</b><span>OPTIONAL MODEL</span><h3>Navier–Stokes-lite</h3><p>Operator-split effective momentum and thermal diffusion with no-slip walls and Prandtl coupling. Approximate, clearly labeled.</p><em>νeff + Pr transport</em></article>
         </div>

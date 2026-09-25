@@ -56,19 +56,31 @@ downstream, and no diamonds in hard vacuum (nothing to reflect the expansion).
 compressible Euler** solver (MUSCL/minmod + Rusanov, Heun RK2, CFL-limited) running
 in a Web Worker, rendered per-cell to canvas. The startup blast wave, barrel
 expansion, and shock diamonds emerge from the equations. Reservoir inflow cells hold
-the chamber stagnation state, so mass flow self-selects by choking. Validated against
-the Sod shock-tube exact solution and cross-checked against the 1D choked mass flow.
-Playback is inherently slow motion: real nozzle transients last milliseconds.
+the chamber stagnation state, so mass flow self-selects by choking. The engine is a
+solid body with a flat base at the exit plane, so exhaust cannot wrap back around
+the lip. Validated against the Sod shock-tube exact solution and cross-checked
+against the 1D choked mass flow. Playback is inherently slow motion: real nozzle
+transients last milliseconds.
+
+**Generate** (`/generate`, `src/physics/synthesis.ts`): mission-driven search —
+every contour family × 40 chamber pressures through the full off-design solver,
+scaled to the target thrust by geometric similarity and ranked by objective
+(efficiency / balanced / compact), best operating point per family. Any candidate
+opens straight into Design or the 2D flowfield.
+
+The workbench remembers your nozzle, propellant, and settings between visits
+(browser local storage).
 
 The physics core (`src/physics/`) is pure TypeScript with no React/DOM dependencies,
 verified against NACA 1135 table values and closed-form hand calculations
-(60 tests, including a sea-level acceptance case: LOX/RP-1-class gas at
+(84 tests, including a sea-level acceptance case: LOX/RP-1-class gas at
 Pc = 7 MPa, ε = 16 → F ≈ 21.5 kN, Isp ≈ 283 s, c* ≈ 1773 m/s).
 
 ## Limitations
 
-Preliminary-design fidelity only: quasi-1D (no axisymmetric effects, no
-method-of-characteristics plume), calorically perfect gas (fixed γ), fixed
+Preliminary-design fidelity only: performance numbers are quasi-1D; the 2D
+flowfield is inviscid Euler on a uniform grid (~2.5 cells across the throat on
+FAST, ~3.5 on FINE); calorically perfect gas (fixed γ), fixed
 combustion properties (no CEA coupling, presets are representative order-of-magnitude
 values), no boundary layer, no heat transfer, steady state only. Numbers require
 qualified review before any hardware decision.

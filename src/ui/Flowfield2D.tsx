@@ -13,6 +13,7 @@ type FlowModel = 'euler' | 'viscous';
 interface Props { geometry: GeometryResult; gas: GasState; throttle: number }
 
 interface ViewWindow { z0: number; span: number }
+interface CanvasSize { w: number; h: number; dpr: number }
 
 interface Bundle {
   grid: Grid2D; cfg: SimConfig; profile: Profile;
@@ -31,7 +32,7 @@ const QUALITY: Record<Quality, { nx: number; ny: number }> = {
   ultra: { nx: 544, ny: 140 },
 };
 const PLUME_FRACTION = 5.0;   // long domain: watch the jet run far past the exit
-const CVS_W = 1200, CVS_H = 620;
+const DEFAULT_ASPECT = 620 / 1200; // canvas height/width before the first measurement
 const PRESSURE_DECADES = 1.5; // ± decades of log10(p/Pa) across the diverging palette
 const BODY_RGB: [number, number, number] = [42, 51, 82];
 
@@ -77,6 +78,13 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
   const meshRef = useRef(false);
   const modelRef = useRef<FlowModel>('euler');
   const unitRef = useRef<'ms' | 's'>('ms');
+  const stageRef = useRef<HTMLDivElement>(null);
+  const sizeRef = useRef<CanvasSize>({ w: 1200, h: 620, dpr: 1 });
+  const [zoomed, setZoomed] = useState(false);
+  // Grid radial extent tracks the panel's aspect in coarse buckets; crossing a
+  // bucket rebuilds the grid so FIT always shows simulated fluid edge to edge.
+  const [aspectKey, setAspectKey] = useState(0);
+  const aspectKeyRef = useRef(0);
 
   const [running, setRunning] = useState(true);
   const [field, setField] = useState<FieldName>('mach');
@@ -99,7 +107,12 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
     const p = geometry.profile;
     const rMaxWall = Math.max(...Array.from(p.r));
     const domainLen = (p.x[p.n - 1] - p.x[0]) * (1 + PLUME_FRACTION);
-    const rLenTarget = (domainLen * CVS_H) / CVS_W / 2; // fill the canvas at FIT
+    // size the radial extent to the panel so FIT fills it with simulated fluid
+    const st = stageRef.current?.getBoundingClientRect();
+    const measured = st && st.width > 0 && st.height > 0 ? st.height / st.width : DEFAULT_ASPECT;
+    const aspect = aspectBucket(measured);
+    aspectKeyRef.current = aspect;
+    const rLenTarget = (domainLen * aspect) / 2; // fill the canvas at FIT
     const grid = buildGrid(p, {
       nx, ny, plumeFraction: PLUME_FRACTION,
       rMargin: Math.max(1.4, rLenTarget / rMaxWall),
@@ -137,7 +150,7 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
         }
         const previous = bundle.latest;
         bundle.latest = e.data;
-        draw(bundle, cvs, e.data, viewRef.current, meshRef.current, modelRef.current, unitRef.current);
+        draw(bundle, cvs, sizeRef.current, e.data, viewRef.current, meshRef.current, modelRef.current, unitRef.current);
         const recycle = previous?.data;
         if (recycle) {
           worker.postMessage(
@@ -152,13 +165,40 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
     worker.postMessage({ type: 'init', grid, cfg } satisfies WorkerCommand);
     return () => worker.terminate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [geometry, gasKey]);
+  }, [geometry, gasKey, aspectKey]);
 
   // Live throttle into the running simulation.
   useEffect(() => { post({ type: 'p0', value: gas.P0 * throttle }); }, [gas.P0, throttle]);
   useEffect(() => { post({ type: 'running', value: running }); }, [running]);
   useEffect(() => { post({ type: 'field', value: field }); }, [field]);
   useEffect(() => { post({ type: 'speed', value: speed }); }, [speed]);
+
+  // Match the canvas bitmap to its on-screen box (and device pixel ratio) so
+  // the flowfield is never stretched or blurred, whatever the panel's shape.
+  useEffect(() => {
+    const stage = stageRef.current, cvs = canvasRef.current;
+    if (!stage || !cvs) return;
+    const fit = () => {
+      const r = stage.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+      sizeRef.current = { w, h, dpr };
+      cvs.width = Math.round(w * dpr);
+      cvs.height = Math.round(h * dpr);
+      redraw();
+      const key = aspectBucket(h / w);
+      window.clearTimeout(rebuildTimer);
+      if (key !== aspectKeyRef.current) {
+        rebuildTimer = window.setTimeout(() => setAspectKey(key), 450);
+      }
+    };
+    let rebuildTimer = 0;
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(stage);
+    return () => { ro.disconnect(); window.clearTimeout(rebuildTimer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geometry.ok]);
 
   // Wheel zoom (non-passive so we can stop the page from scrolling).
   useEffect(() => {
@@ -176,6 +216,7 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
       const span = clampSpan(B, cur.span * f);
       const z0 = clampZ0(B, zA - fx * span, span);
       viewRef.current = span >= B.domainLen ? null : { z0, span };
+      setZoomed(viewRef.current !== null);
       redraw();
     };
     cvs.addEventListener('wheel', onWheel, { passive: false });
@@ -185,7 +226,7 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
   const redraw = () => {
     const B = bundleRef.current, cvs = canvasRef.current;
     if (B?.latest && cvs) {
-      draw(B, cvs, B.latest, viewRef.current, meshRef.current, modelRef.current, unitRef.current);
+      draw(B, cvs, sizeRef.current, B.latest, viewRef.current, meshRef.current, modelRef.current, unitRef.current);
     }
   };
 
@@ -197,6 +238,7 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
     const span = clampSpan(B, cur.span * f);
     const z0 = clampZ0(B, center - span / 2, span);
     viewRef.current = span >= B.domainLen ? null : { z0, span };
+    setZoomed(viewRef.current !== null);
     redraw();
   };
 
@@ -219,59 +261,89 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
   return (
     <div className="flowfield">
       <div className="flow-bar">
-        <button className={running ? 'active' : ''} onClick={() => setRunning(!running)}>
-          {running ? 'PAUSE' : 'RUN'}
-        </button>
-        <button onClick={() => post({ type: 'reset' })}>RESET</button>
-        <span className="flow-sep" />
-        <button className={model === 'euler' ? 'active' : ''} onClick={() => setModel('euler')}>
-          EULER
-        </button>
-        <button className={model === 'viscous' ? 'active' : ''} onClick={() => setModel('viscous')}>
-          VISCOUS-LITE
-        </button>
-        <button className={showMesh ? 'active' : ''} onClick={() => {
-          setShowMesh((value) => !value);
-          requestAnimationFrame(redraw);
-        }}>R–Z MESH</button>
-        <span className="flow-sep" />
-        {(['mach', 'pressure', 'temperature'] as FieldName[]).map((f) => (
-          <button key={f} className={field === f ? 'active' : ''} onClick={() => setField(f)}>
-            {f === 'temperature' ? 'TEMP' : f.toUpperCase()}
+        <div className="flow-group">
+          <button className={running ? 'active' : ''} onClick={() => setRunning(!running)}>
+            {running ? 'PAUSE' : 'RUN'}
           </button>
-        ))}
-        <span className="flow-sep" />
-        {(['fast', 'fine', 'ultra'] as Quality[]).map((q) => (
-          <button key={q} className={quality === q ? 'active' : ''} onClick={() => setQuality(q)}>
-            {q.toUpperCase()}
-          </button>
-        ))}
-        <span className="flow-sep" />
-        {([1, 2, 4] as const).map((s) => (
-          <button key={s} className={speed === s ? 'active' : ''} onClick={() => setSpeed(s)}>
-            {s}×
-          </button>
-        ))}
-        <span className="flow-sep" />
-        {(['ms', 's'] as const).map((u) => (
-          <button key={u} className={timeUnit === u ? 'active' : ''}
-            onClick={() => setTimeUnit(u)}>{u.toUpperCase()}</button>
-        ))}
-        <span className="flow-sep" />
-        <button onClick={() => zoomBy(1.6)}>−</button>
-        <button onClick={() => zoomBy(1 / 1.6)}>+</button>
-        <button onClick={() => { viewRef.current = null; redraw(); }}>FIT</button>
-        <span className="flow-note">scroll to zoom · drag to pan</span>
-        {gas.Pa < MIN_AMBIENT_P && (
-          <span className="flow-note">· ambient clamped to {MIN_AMBIENT_P} Pa</span>
-        )}
+          <button onClick={() => post({ type: 'reset' })}>RESET</button>
+        </div>
+        <div className="flow-group">
+          <span className="flow-label">MODEL</span>
+          <div className="seg">
+            <button className={model === 'euler' ? 'active' : ''} onClick={() => setModel('euler')}>
+              EULER
+            </button>
+            <button className={model === 'viscous' ? 'active' : ''} onClick={() => setModel('viscous')}>
+              VISCOUS-LITE
+            </button>
+          </div>
+        </div>
+        <div className="flow-group">
+          <span className="flow-label">FIELD</span>
+          <div className="seg">
+            {(['mach', 'pressure', 'temperature'] as FieldName[]).map((f) => (
+              <button key={f} className={field === f ? 'active' : ''} onClick={() => setField(f)}>
+                {f === 'temperature' ? 'TEMP' : f.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flow-group">
+          <span className="flow-label">GRID</span>
+          <div className="seg">
+            {(['fast', 'fine', 'ultra'] as Quality[]).map((q) => (
+              <button key={q} className={quality === q ? 'active' : ''} onClick={() => setQuality(q)}>
+                {q.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          <button className={showMesh ? 'active' : ''} onClick={() => {
+            setShowMesh((value) => !value);
+            requestAnimationFrame(redraw);
+          }}>MESH</button>
+        </div>
+        <div className="flow-group">
+          <span className="flow-label">SPEED</span>
+          <div className="seg">
+            {([1, 2, 4] as const).map((sp) => (
+              <button key={sp} className={speed === sp ? 'active' : ''} onClick={() => setSpeed(sp)}>
+                {sp}×
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flow-group">
+          <span className="flow-label">CLOCK</span>
+          <div className="seg">
+            {(['ms', 's'] as const).map((u) => (
+              <button key={u} className={timeUnit === u ? 'active' : ''}
+                onClick={() => { setTimeUnit(u); requestAnimationFrame(redraw); }}>
+                {u.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flow-group">
+          <span className="flow-label">VIEW</span>
+          <div className="seg">
+            <button onClick={() => zoomBy(1.6)} aria-label="Zoom out">−</button>
+            <button onClick={() => zoomBy(1 / 1.6)} aria-label="Zoom in">+</button>
+            <button onClick={() => { viewRef.current = null; setZoomed(false); redraw(); }}>FIT</button>
+          </div>
+          <span className="flow-note">
+            scroll to zoom{zoomed ? ' · drag to pan' : ''}
+            {gas.Pa < MIN_AMBIENT_P ? ` · ambient clamped to ${MIN_AMBIENT_P} Pa` : ''}
+          </span>
+        </div>
       </div>
       {geometry.ok ? (
-        <canvas
-          ref={canvasRef} className="flow-canvas" width={CVS_W} height={CVS_H}
-          onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-          onPointerUp={() => { dragRef.current = null; }}
-        />
+        <div className="flow-stage" ref={stageRef}>
+          <canvas
+            ref={canvasRef} className={`flow-canvas${zoomed ? ' pannable' : ''}`}
+            onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+            onPointerUp={() => { dragRef.current = null; }}
+          />
+        </div>
       ) : (
         <div className="flow-invalid">INVALID GEOMETRY — fix the contour in DESIGN view</div>
       )}
@@ -279,17 +351,22 @@ export function Flowfield2D({ geometry, gas, throttle }: Props) {
   );
 }
 
+const aspectBucket = (a: number): number =>
+  Math.round(Math.min(1.1, Math.max(0.3, a)) * 8) / 8;
+
 const clampSpan = (B: Bundle, span: number): number =>
   Math.min(B.domainLen, Math.max(8 * B.grid.dz, span));
 const clampZ0 = (B: Bundle, z0: number, span: number): number =>
   Math.min(B.domainZ0 + B.domainLen - span, Math.max(B.domainZ0, z0));
 
 function draw(
-  B: Bundle, cvs: HTMLCanvasElement, frame: FramePayload, view: ViewWindow | null,
-  showMesh: boolean, model: FlowModel, timeUnit: 'ms' | 's' = 'ms',
+  B: Bundle, cvs: HTMLCanvasElement, size: CanvasSize, frame: FramePayload,
+  view: ViewWindow | null, showMesh: boolean, model: FlowModel,
+  timeUnit: 'ms' | 's' = 'ms',
 ): void {
   const { grid, cfg, profile, off, img } = B;
   const { nx, ny } = grid;
+  const { w: W, h: H, dpr } = size;
   const buf = new Float32Array(frame.data);
   const field = frame.field;
 
@@ -336,25 +413,31 @@ function draw(
   }
   off.getContext('2d')!.putImageData(img, 0, 0);
 
-  // view window (world coords); fit = whole domain
+  // View window in world coords (fit = whole domain). Vertical extent follows
+  // the canvas aspect, so cells stay square on screen at any panel shape.
   const v = view ?? { z0: B.domainZ0, span: B.domainLen };
-  const rViewHalf = (v.span * CVS_H) / CVS_W / 2;
+  const rViewHalf = (v.span * H) / W / 2;
 
   const ctx = cvs.getContext('2d')!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
+  // beyond the simulated box: quiescent ambient far field
   ctx.fillStyle = `rgb(${ambientRGB[0]},${ambientRGB[1]},${ambientRGB[2]})`;
-  ctx.fillRect(0, 0, CVS_W, CVS_H);
+  ctx.fillRect(0, 0, W, H);
 
   const sx0 = (v.z0 - grid.z0) / grid.dz;
   const sw = v.span / grid.dz;
   const srcHalf = rViewHalf / grid.dr;
   if (srcHalf <= ny) {
-    ctx.drawImage(off, sx0, ny - srcHalf, sw, 2 * srcHalf, 0, 0, CVS_W, CVS_H);
+    ctx.drawImage(off, sx0, ny - srcHalf, sw, 2 * srcHalf, 0, 0, W, H);
   } else {
-    const dstH = CVS_H * (ny / srcHalf);
-    ctx.drawImage(off, sx0, 0, sw, 2 * ny, 0, (CVS_H - dstH) / 2, CVS_W, dstH);
+    const dstH = H * (ny / srcHalf);
+    ctx.drawImage(off, sx0, 0, sw, 2 * ny, 0, (H - dstH) / 2, W, dstH);
   }
+
+  const px = (z: number) => ((z - v.z0) / v.span) * W;
+  const py = (r: number, sign: 1 | -1) => H / 2 - sign * (r / rViewHalf) * (H / 2);
 
   if (showMesh) {
     ctx.strokeStyle = 'rgba(220, 227, 245, 0.12)';
@@ -363,28 +446,22 @@ function draw(
     const rStride = Math.max(1, Math.ceil(ny / 14));
     ctx.beginPath();
     for (let i = 0; i <= nx; i += zStride) {
-      const x = ((grid.z0 + i * grid.dz - v.z0) / v.span) * CVS_W;
-      ctx.moveTo(x, 0); ctx.lineTo(x, CVS_H);
+      const x = px(grid.z0 + i * grid.dz);
+      ctx.moveTo(x, 0); ctx.lineTo(x, H);
     }
     for (let j = 0; j <= ny; j += rStride) {
-      const radius = j * grid.dr;
-      const yTop = CVS_H / 2 - (radius / rViewHalf) * (CVS_H / 2);
-      const yBottom = CVS_H - yTop;
-      ctx.moveTo(0, yTop); ctx.lineTo(CVS_W, yTop);
-      if (j > 0) { ctx.moveTo(0, yBottom); ctx.lineTo(CVS_W, yBottom); }
+      const yTop = py(j * grid.dr, 1), yBottom = py(j * grid.dr, -1);
+      ctx.moveTo(0, yTop); ctx.lineTo(W, yTop);
+      if (j > 0) { ctx.moveTo(0, yBottom); ctx.lineTo(W, yBottom); }
     }
     ctx.stroke();
   }
-
-  // overlays in view coordinates
-  const px = (z: number) => ((z - v.z0) / v.span) * CVS_W;
-  const py = (r: number, sign: 1 | -1) => CVS_H / 2 - sign * (r / rViewHalf) * (CVS_H / 2);
 
   // Engine body, drawn to the same geometry the solver walls off: everything
   // outside the gas-side contour, upstream of the exit plane, ending in a flat
   // base. Extends past the canvas edge; the canvas clips it.
   const ze = profile.x[profile.n - 1];
-  const rFar = ny * grid.dr * 2;
+  const rFar = Math.max(ny * grid.dr, rViewHalf) * 2;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   for (const sign of [1, -1] as const) {
@@ -401,7 +478,7 @@ function draw(
     ctx.fill();
   }
   ctx.strokeStyle = '#aab4d4';
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = 1.6;
   for (const sign of [1, -1] as const) {
     ctx.beginPath();
     for (let i = 0; i < profile.n; i++) {
@@ -415,32 +492,63 @@ function draw(
   ctx.lineWidth = 1;
   ctx.setLineDash([16, 6, 3, 6]);
   ctx.beginPath();
-  ctx.moveTo(0, CVS_H / 2); ctx.lineTo(CVS_W, CVS_H / 2);
+  ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  ctx.font = '15px ui-monospace, "SF Mono", Consolas, monospace';
+  // readouts
+  const mono = 'ui-monospace, "SF Mono", Consolas, monospace';
+  const pad = W < 640 ? 14 : 24;
+  ctx.textAlign = 'left';
+  ctx.font = `14px ${mono}`;
   ctx.fillStyle = '#ffa02e';
   const clock = timeUnit === 'ms'
     ? `t = ${(frame.t * 1000).toFixed(2)} ms`
     : `t = ${frame.t.toFixed(4)} s`;
-  ctx.fillText(clock, 44, 34);
-  ctx.fillStyle = '#7b87a8';
-  const modelLabel = model === 'euler'
-    ? 'EULER · INVISCID'
-    : 'NAVIER–STOKES-LITE · νEFF 1.5e-3 · Pr 0.72';
-  ctx.fillText(
-    `${field.toUpperCase()} · R–Z AXISYMMETRIC · ${modelLabel} · ${grid.nx}×${grid.ny} (${grid.nx * grid.ny} CELLS) · ${Math.round(B.lastFrame.sps)} steps/s`,
-    44, 56,
-  );
-  if (frame.t < 0.0025) {
+  ctx.fillText(clock, pad, 26);
+  ctx.font = `11px ${mono}`;
+  ctx.fillStyle = '#8b96b5';
+  const modelLabel = model === 'euler' ? 'EULER · INVISCID' : 'NAVIER–STOKES-LITE';
+  const info = W < 760
+    ? `${modelLabel} · ${grid.nx}×${grid.ny} · ${Math.round(B.lastFrame.sps)} steps/s`
+    : `R–Z AXISYMMETRIC · ${modelLabel} · ${grid.nx}×${grid.ny} (${grid.nx * grid.ny} CELLS) · ${Math.round(B.lastFrame.sps)} steps/s`;
+  ctx.fillText(info, pad, 44);
+  if (frame.t < 0.0025 && W >= 700) {
+    ctx.font = `11px ${mono}`;
+    const label = 'STARTUP TRANSIENT · WAVEFRONT';
+    const tw = ctx.measureText(label).width + 24;
     ctx.fillStyle = 'rgba(8, 12, 25, 0.82)';
-    ctx.fillRect(CVS_W - 358, 18, 314, 28);
+    ctx.fillRect(W - pad - tw, 12, tw, 24);
     ctx.strokeStyle = 'rgba(255, 160, 46, 0.5)';
-    ctx.strokeRect(CVS_W - 358, 18, 314, 28);
+    ctx.strokeRect(W - pad - tw + 0.5, 12.5, tw - 1, 23);
     ctx.fillStyle = '#d7a35d';
-    ctx.fillText('STARTUP TRANSIENT · WAVEFRONT', CVS_W - 340, 38);
+    ctx.fillText(label, W - pad - tw + 12, 28);
   }
-  ctx.fillStyle = '#7b87a8';
-  ctx.fillText('OPENRPL — FLOWFIELD', CVS_W - 220, CVS_H - 20);
+
+  // colour scale
+  const barW = Math.min(180, W * 0.28), barH = 7;
+  const bx = pad, by = H - 30;
+  ctx.fillStyle = 'rgba(8, 12, 25, 0.72)';
+  ctx.fillRect(bx - 8, by - 20, barW + 16, 44);
+  for (let x = 0; x < barW; x++) {
+    const li = Math.round((x / (barW - 1)) * 255) * 3;
+    ctx.fillStyle = `rgb(${lut[li]},${lut[li + 1]},${lut[li + 2]})`;
+    ctx.fillRect(bx + x, by, 1.5, barH);
+  }
+  ctx.font = `9px ${mono}`;
+  ctx.fillStyle = '#8b96b5';
+  const title = field === 'mach' ? 'MACH' : field === 'pressure' ? 'PRESSURE / AMBIENT' : 'TEMPERATURE';
+  ctx.fillText(title, bx, by - 7);
+  const dec = Math.pow(10, PRESSURE_DECADES);
+  const [lo, mid, hi] = field === 'mach' ? ['0', '2.5', '5+']
+    : field === 'pressure' ? [`÷${dec.toFixed(0)}`, 'AMBIENT', `×${dec.toFixed(0)}`]
+      : ['0 K', `${Math.round(cfg.T0 / 2)} K`, `${Math.round(cfg.T0)} K`];
+  ctx.textAlign = 'left'; ctx.fillText(lo, bx, by + barH + 12);
+  ctx.textAlign = 'center'; ctx.fillText(mid, bx + barW / 2, by + barH + 12);
+  ctx.textAlign = 'right'; ctx.fillText(hi, bx + barW, by + barH + 12);
+  if (W >= 560) {
+    ctx.fillStyle = '#56617c';
+    ctx.fillText('OPENRPL — FLOWFIELD', W - pad, H - 14);
+  }
+  ctx.textAlign = 'left';
 }

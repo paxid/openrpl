@@ -5,6 +5,7 @@ import {
 } from '../physics/geometry';
 import { fmtPressure } from './format';
 import { InfoTip } from './InfoTip';
+import { NumberField } from './NumberField';
 
 export interface GasState {
   propellant: string; gamma: number; Tc: number; mw: number;
@@ -55,14 +56,9 @@ export function ControlPanel(
     else set({ propellant: 'custom' });
   };
 
-  const num = (key: 'gamma' | 'Tc' | 'mw', min: number, max: number) => ({
-    value: gas[key],
-    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-      const v = Number(e.target.value);
-      if (Number.isFinite(v)) {
-        set({ [key]: Math.min(max, Math.max(min, v)), propellant: 'custom' });
-      }
-    },
+  const num = (key: 'gamma' | 'Tc' | 'mw', min: number, max: number, step: number) => ({
+    value: gas[key], min, max, step,
+    onCommit: (v: number) => set({ [key]: v, propellant: 'custom' }),
   });
 
   return (
@@ -113,15 +109,15 @@ export function ControlPanel(
       </select>
       <div className="field">
         <label>γ (Cp/Cv)</label>
-        <input type="number" step="0.01" min="1.05" max="1.7" {...num('gamma', 1.05, 1.67)} />
+        <NumberField aria-label="Ratio of specific heats" {...num('gamma', 1.05, 1.67, 0.01)} />
       </div>
       <div className="field">
         <label>Tc [K]</label>
-        <input type="number" step="10" min="200" max="4500" {...num('Tc', 200, 4500)} />
+        <NumberField aria-label="Chamber temperature" {...num('Tc', 200, 4500, 10)} />
       </div>
       <div className="field">
         <label>M [kg/kmol]</label>
-        <input type="number" step="0.1" min="2" max="60" {...num('mw', 2, 60)} />
+        <NumberField aria-label="Molecular weight" {...num('mw', 2, 60, 0.1)} />
       </div>
 
       <div className="panel-label">Chamber pressure

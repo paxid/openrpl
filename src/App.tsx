@@ -12,6 +12,41 @@ import { Flowfield2D } from './ui/Flowfield2D';
 
 const TOUR_KEY = 'openrpl-tour-done';
 const GENERATED_KEY = 'openrpl-generated-candidate';
+const STATE_KEY = 'openrpl-workbench-v1';
+
+interface SavedWorkbench {
+  points: ControlPoint[];
+  gas: GasState;
+  throttle: number;
+  burnTime: number;
+  view: 'design' | 'flowfield';
+}
+
+const validPoints = (pts: unknown): pts is ControlPoint[] =>
+  Array.isArray(pts) && pts.length >= 4
+  && pts.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.r));
+const validGas = (g: unknown): g is GasState => {
+  const v = g as GasState | null;
+  return !!v && typeof v.propellant === 'string'
+    && [v.gamma, v.Tc, v.mw, v.P0, v.Pa].every(Number.isFinite);
+};
+
+/** Last session's workbench, so a reload or a trip to Generate loses nothing. */
+function loadSaved(): SavedWorkbench | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(STATE_KEY) ?? 'null') as SavedWorkbench | null;
+    if (!v || !validPoints(v.points) || !validGas(v.gas)) return null;
+    return {
+      points: v.points,
+      gas: v.gas,
+      throttle: Number.isFinite(v.throttle) ? Math.min(1, Math.max(0.1, v.throttle)) : 1,
+      burnTime: Number.isFinite(v.burnTime) ? Math.min(30, Math.max(2, v.burnTime)) : 8,
+      view: v.view === 'flowfield' ? 'flowfield' : 'design',
+    };
+  } catch {
+    return null;
+  }
+}
 
 interface LiveFire { pc: number; t: number; phase: string; solution: EngineSolution }
 
@@ -24,10 +59,7 @@ function loadGeneratedCandidate(): GeneratedCandidate | null {
   if (!new URLSearchParams(window.location.search).has('generated')) return null;
   try {
     const value = JSON.parse(localStorage.getItem(GENERATED_KEY) ?? 'null') as GeneratedCandidate | null;
-    if (!value || !Array.isArray(value.points) || value.points.length < 4) return null;
-    if (!value.points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.r))) return null;
-    const gas = value.gas;
-    if (!gas || ![gas.gamma, gas.Tc, gas.mw, gas.P0, gas.Pa].every(Number.isFinite)) return null;
+    if (!value || !validPoints(value.points) || !validGas(value.gas)) return null;
     return value;
   } catch {
     return null;
@@ -47,19 +79,40 @@ function phaseOf(tl: FiringTimeline, t: number): string {
 
 export default function App() {
   const generated = useMemo(loadGeneratedCandidate, []);
-  const [gas, setGas] = useState<GasState>(generated?.gas ?? {
+  const saved = useMemo(loadSaved, []);
+  const [gas, setGas] = useState<GasState>(generated?.gas ?? saved?.gas ?? {
     propellant: 'lox-rp1', gamma: 1.22, Tc: 3670, mw: 23.3,
     P0: 7e6, Pa: 101325,
   });
-  const [points, setPoints] = useState<ControlPoint[]>(generated?.points ?? conicalPreset());
+  const [points, setPoints] = useState<ControlPoint[]>(
+    generated?.points ?? saved?.points ?? conicalPreset());
   const [live, setLive] = useState<LiveFire | null>(null);
   const [trace, setTrace] = useState<{ t: number; F: number }[]>([]);
-  const [view, setView] = useState<'design' | 'flowfield'>(() =>
-    new URLSearchParams(window.location.search).get('view') === 'flowfield'
-      ? 'flowfield'
-      : 'design');
-  const [throttle, setThrottle] = useState(1);
-  const [burnTime, setBurnTime] = useState(8);
+  const [view, setView] = useState<'design' | 'flowfield'>(() => {
+    const q = new URLSearchParams(window.location.search).get('view');
+    if (q === 'flowfield' || q === 'design') return q;
+    return saved?.view ?? 'design';
+  });
+  const [throttle, setThrottle] = useState(saved?.throttle ?? 1);
+  const [burnTime, setBurnTime] = useState(saved?.burnTime ?? 8);
+
+  // A generated candidate is applied once; drop the query so a later reload
+  // restores the user's edits instead of re-importing the candidate.
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+  }, []);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      try {
+        const snapshot: SavedWorkbench = { points, gas, throttle, burnTime, view };
+        localStorage.setItem(STATE_KEY, JSON.stringify(snapshot));
+      } catch {
+        // storage full or blocked: the workbench still works, it just won't persist
+      }
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [points, gas, throttle, burnTime, view]);
   const [tour, setTour] = useState<boolean>(() => !localStorage.getItem(TOUR_KEY));
   const closeTour = () => {
     setTour(false);
@@ -172,7 +225,7 @@ export default function App() {
             onClick={() => showView('design')}>DESIGN</button>
           <button className={view === 'flowfield' ? 'active' : ''}
             onClick={() => showView('flowfield')}>FLOWFIELD</button>
-          <a href="/chatgpt">GENERATE</a>
+          <a href="/generate">GENERATE</a>
         </div>
         <button className="ghost-btn" onClick={() => setTour(true)}>TUTORIAL</button>
       </header>

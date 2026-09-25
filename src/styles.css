@@ -45,6 +45,8 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
   width: 110px; background: var(--bg); color: var(--text);
   border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px;
   font-family: var(--mono); font-size: 12px; }
+.field input[type="number"].invalid { border-color: #f85149; color: #f85149; }
+.field input[type="number"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .controls select { width: 100%; }
 input[type="range"] { width: 100%; -webkit-appearance: none; appearance: none;
   height: 4px; background: var(--line); border-radius: 2px; outline-offset: 4px; }
@@ -101,20 +103,27 @@ input[type="range"]::-moz-range-thumb {
 .view-toggle button:hover, .view-toggle a:hover { color: var(--text); }
 .view-toggle button.active { background: var(--line); color: var(--text); }
 
-.flowfield { display: grid; grid-template-rows: 44px 1fr; height: 100%; min-width: 0; min-height: 0; }
-.flow-bar { display: flex; align-items: center; gap: 6px; padding: 0 12px;
-  min-width: 0; overflow-x: auto; overflow-y: hidden; white-space: nowrap;
-  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
-  border-bottom: 1px solid var(--line); }
+.flowfield { display: grid; grid-template-rows: auto 1fr; height: 100%; min-width: 0; min-height: 0; }
+.flow-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 8px 12px; min-width: 0; border-bottom: 1px solid var(--line); }
+.flow-group { display: flex; align-items: center; gap: 6px; }
+.flow-label { color: #56617c; font: 9px var(--mono); letter-spacing: 0.16em; }
 .flow-bar button { background: transparent; color: var(--muted);
-  border: 1px solid var(--line); border-radius: 3px; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px;
   font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em;
-  flex: 0 0 auto; cursor: pointer; transition: color 120ms, border-color 120ms; }
+  cursor: pointer; transition: color 120ms, border-color 120ms, background 120ms; }
 .flow-bar button:hover { color: var(--text); border-color: var(--muted); }
 .flow-bar button.active { color: var(--accent); border-color: var(--accent); }
-.flow-sep { width: 1px; height: 18px; flex: 0 0 auto; background: var(--line); margin: 0 6px; }
-.flow-note { flex: 0 0 auto; color: var(--muted); font-family: var(--mono); font-size: 10px; }
-.flow-canvas { width: 100%; height: 100%; display: block; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.flow-bar .seg button { border: none; border-right: 1px solid var(--line); border-radius: 0;
+  padding: 4px 9px; }
+.flow-bar .seg button:last-child { border-right: none; }
+.flow-bar .seg button.active { background: rgba(255, 160, 46, 0.1); }
+.flow-note { color: var(--muted); font-family: var(--mono); font-size: 10px; }
+.flow-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.flow-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.flow-canvas.pannable { cursor: grab; }
+.flow-canvas.pannable:active { cursor: grabbing; }
 .flow-invalid { display: grid; place-items: center; color: #f85149;
   font-family: var(--mono); font-size: 12px; }
 
@@ -223,11 +232,20 @@ input[type="range"]::-moz-range-thumb {
 }
 
 @media (max-width: 1100px) {
-  .workbench { grid-template-columns: 210px 1fr 240px; }
+  .workbench { grid-template-columns: 210px 1fr 230px; }
+  .controls, .telemetry { padding: 14px 12px; }
   .readout.primary .v { font-size: 22px; }
+  .readout { padding: 8px 10px; }
+  .readout-grid { grid-template-columns: 1fr; }
+  .readout-grid .readout { margin: 4px 0; }
+  .readout-grid .readout .v { font-size: 14px; }
 }
 @media (max-width: 760px) {
   .workbench { grid-template-rows: 48px auto 1fr auto; grid-template-columns: 1fr;
     grid-template-areas: "head" "controls" "canvas" "telemetry"; height: auto; }
   .canvas-wrap { min-height: 320px; }
 }
+
+.chart-axis { fill: #56617c; font: 8px var(--mono); letter-spacing: 0.1em; }
+.chart-read { color: var(--text); }
+.chart-cell svg { cursor: crosshair; }
