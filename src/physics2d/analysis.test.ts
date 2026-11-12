@@ -100,5 +100,8 @@ describe('convergence classification', () => {
     expect(classifyConvergence([...ramp(200, 0, -1.6), ...Array(800).fill(-1.6)], 'steady').state).toBe('stalled');
     expect(classifyConvergence(ramp(300, 0, 1.5), 'steady').state).toBe('diverging');
     expect(classifyConvergence(ramp(300, 0, -1), 'transient').state).toBe('unsteady');
+    // startup transients grow the time-derivative residual: physical, not divergence
+    expect(classifyConvergence(ramp(300, 0, 1.5), 'transient').state).toBe('unsteady');
+    expect(classifyConvergence([...ramp(300, 0, 1), NaN], 'transient').state).toBe('diverging');
   });
 });

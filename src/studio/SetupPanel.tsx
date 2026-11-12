@@ -1,0 +1,278 @@
+import { PROPELLANTS } from '../physics/propellants';
+import type { ResolvedCase, CaseSpec } from './case';
+import { DEFAULT_CUSTOM_POINTS } from './case';
+import type { MeshStats } from '../physics2d/mesh';
+import { MESH_PRESETS } from '../physics2d/mesh';
+import type { Limiter } from '../physics2d/euler2d';
+import type { Speed } from '../physics2d/sim.worker';
+import { Section, Seg, Num, SliderRow, Toggle, fmt, fmtP, fmtLen } from './ui';
+import { InfoTip } from '../ui/InfoTip';
+
+type Patch = (fn: (c: CaseSpec) => CaseSpec) => void;
+
+const P0_MIN = 2e5, P0_MAX = 3e7;
+const logSlider = (v: number, a: number, b: number) => Math.log(v / a) / Math.log(b / a);
+const fromLog = (t: number, a: number, b: number) => a * Math.pow(b / a, t);
+const paFromSlider = (t: number) => (t <= 0 ? 0 : 100 * Math.pow(2000, t));
+const sliderFromPa = (p: number) => (p <= 0 ? 0 : Math.min(1, Math.max(0, Math.log(p / 100) / Math.log(2000))));
+
+const ALTITUDES = [
+  { label: 'Sea level', pa: 101325 }, { label: '5 km', pa: 54020 }, { label: '10 km', pa: 26436 },
+  { label: '20 km', pa: 5475 }, { label: '30 km', pa: 1197 }, { label: 'Vacuum', pa: 0 },
+];
+
+export interface RunControls {
+  status: 'idle' | 'starting' | 'running' | 'paused' | 'done' | 'error';
+  autoRun: boolean;
+  speed: Speed;
+  onRun(): void;
+  onPause(): void;
+  onStep(): void;
+  onRestart(): void;
+  setAutoRun(v: boolean): void;
+  setSpeed(s: Speed): void;
+}
+
+export function SetupPanel(
+  { c, patch, resolved, stats, memMB, run }:
+  { c: CaseSpec; patch: Patch; resolved: ResolvedCase; stats: MeshStats | null; memMB: number; run: RunControls },
+) {
+  const set = <K extends keyof CaseSpec>(key: K, val: Partial<CaseSpec[K]>) =>
+    patch((x) => ({ ...x, [key]: { ...(x[key] as object), ...val } }));
+  const info = resolved.info;
+  const g = c.geometry;
+  const pickPropellant = (id: string) => {
+    const p = PROPELLANTS.find((q) => q.id === id);
+    if (p) set('gas', { propellant: id, gamma: p.gamma, Tc: p.Tc, mw: p.mw });
+    else set('gas', { propellant: 'custom' });
+  };
+  const s = c.solver;
+  const running = run.status === 'running';
+
+  return (
+    <aside className="setup" aria-label="Case setup" data-tour="setup">
+      <Section id="engine" num="01" title="Engine & operating point" defaultOpen
+        meta={fmtP(c.operating.P0 * c.operating.throttle)}>
+        <div className="row">
+          <label>Propellant<InfoTip text="Sets γ, combustion temperature, and molecular weight. Edit any of them to make a custom gas." /></label>
+          <select value={c.gas.propellant} onChange={(e) => pickPropellant(e.target.value)}>
+            {PROPELLANTS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        <Num label="γ (Cp/Cv)" value={c.gas.gamma} min={1.05} max={1.67} step={0.01}
+          onCommit={(v) => set('gas', { gamma: v, propellant: 'custom' })} />
+        <Num label="Tc" unit="K" value={c.gas.Tc} min={200} max={4500} step={10}
+          onCommit={(v) => set('gas', { Tc: v, propellant: 'custom' })} />
+        <Num label="Mol. weight" unit="kg/kmol" value={c.gas.mw} min={2} max={60} step={0.1}
+          onCommit={(v) => set('gas', { mw: v, propellant: 'custom' })} />
+        <SliderRow label="Chamber pressure" value={logSlider(c.operating.P0, P0_MIN, P0_MAX)} min={0} max={1} step={0.001}
+          display={fmtP(c.operating.P0)} onChange={(t) => set('operating', { P0: fromLog(t, P0_MIN, P0_MAX) })}
+          tip="Design chamber stagnation pressure (full throttle). Sizing uses this value." />
+        <SliderRow label="Throttle" value={c.operating.throttle} min={0.1} max={1} step={0.01}
+          display={`${Math.round(c.operating.throttle * 100)} % · ${fmtP(c.operating.P0 * c.operating.throttle)}`}
+          onChange={(v) => set('operating', { throttle: v })}
+          tip="Scales the chamber pressure of the run. The running solver follows it live without restarting." />
+        <SliderRow label="Ambient pressure" value={sliderFromPa(c.operating.Pa)} min={0} max={1} step={0.001}
+          display={c.operating.Pa === 0 ? 'VACUUM' : fmtP(c.operating.Pa)}
+          onChange={(t) => set('operating', { Pa: paFromSlider(t) })} />
+        <div className="chips">
+          {ALTITUDES.map((a) => (
+            <button key={a.label} className={`chip${Math.abs(c.operating.Pa - a.pa) < 1 ? ' on' : ''}`}
+              onClick={() => set('operating', { Pa: a.pa })}>{a.label}</button>
+          ))}
+        </div>
+      </Section>
+
+      <Section id="sizing" num="02" title="Sizing" meta={info ? `⌀t ${(info.Rt * 2000).toFixed(1)} mm` : undefined}>
+        <Seg full value={c.sizing.mode} label="Sizing basis" onChange={(v) => set('sizing', { mode: v })}
+          options={[{ v: 'throat', label: 'THROAT' }, { v: 'thrust', label: 'THRUST' }, { v: 'mdot', label: 'MASS FLOW' }]} />
+        {c.sizing.mode === 'throat' && (
+          <Num label="Throat diameter" unit="mm" scale={1000} value={c.sizing.throatDiameter} min={0.001} max={2} step={0.5}
+            onCommit={(v) => set('sizing', { throatDiameter: v })} />
+        )}
+        {c.sizing.mode === 'thrust' && (
+          <Num label="Target thrust" unit="kN" scale={1e-3} value={c.sizing.thrust} min={1} max={1e7} step={0.5}
+            onCommit={(v) => set('sizing', { thrust: v })}
+            tip="Sizes the throat so the quasi-1D thrust at full throttle and this ambient matches the target." />
+        )}
+        {c.sizing.mode === 'mdot' && (
+          <Num label="Target mass flow" unit="kg/s" value={c.sizing.mdot} min={0.001} max={5000} step={0.1}
+            onCommit={(v) => set('sizing', { mdot: v })} />
+        )}
+        <div className="note">{resolved.sizingNote}</div>
+      </Section>
+
+      <Section id="geometry" num="03" title="Nozzle & chamber"
+        meta={g.family === 'custom' ? 'CUSTOM' : `${g.family.toUpperCase()} ε${fmt(g.expansionRatio, 2)}`}>
+        <Seg full value={g.family} label="Contour family"
+          onChange={(v) => set('geometry', {
+            family: v, customPoints: v === 'custom' ? (g.customPoints ?? DEFAULT_CUSTOM_POINTS) : g.customPoints,
+          })}
+          options={[{ v: 'bell', label: 'RAO BELL' }, { v: 'conical', label: 'CONICAL' }, { v: 'custom', label: 'CUSTOM' }]} />
+        {g.family !== 'custom' ? (
+          <>
+            <SliderRow label="Expansion ratio ε" value={Math.log(g.expansionRatio)} min={Math.log(1.5)} max={Math.log(120)} step={0.001}
+              display={fmt(g.expansionRatio, 2)} onChange={(t) => set('geometry', { expansionRatio: Math.exp(t) })}
+              tip="Exit area over throat area. Bigger ε expands the gas further: more thrust in vacuum, but overexpansion and separation at sea level." />
+            {g.family === 'bell' ? (
+              <div className="row">
+                <span className="lbl">Bell length<InfoTip text="Rao bell length as a fraction of a 15° cone with the same ε. 80 % is the classic choice." /></span>
+                <Seg value={Math.round(g.bellFraction * 100)} label="Bell length"
+                  onChange={(v) => set('geometry', { bellFraction: v / 100 })}
+                  options={[60, 70, 80, 90].map((v) => ({ v, label: `${v}%` }))} />
+              </div>
+            ) : (
+              <Num label="Half-angle α" unit="°" value={g.conicalAngle} min={5} max={30} step={0.5}
+                onCommit={(v) => set('geometry', { conicalAngle: v })} />
+            )}
+            <Num label="Contraction ratio" value={g.contractionRatio} min={1.3} max={25} step={0.1}
+              onCommit={(v) => set('geometry', { contractionRatio: v })}
+              tip="Chamber area over throat area." />
+            <Num label="Convergent angle" unit="°" value={g.convergentAngle} min={15} max={60} step={1}
+              onCommit={(v) => set('geometry', { convergentAngle: v })} />
+            <Num label="L*" unit="m" value={g.lstar} min={0.2} max={5} step={0.05}
+              onCommit={(v) => set('geometry', { lstar: v })}
+              tip="Characteristic length: chamber volume over throat area. Sets the chamber length." />
+            <div className="subhead">Throat arcs (× Rt)</div>
+            <Num label="Upstream radius" value={g.upstreamRadius} min={0.5} max={3} step={0.05}
+              onCommit={(v) => set('geometry', { upstreamRadius: v })} />
+            <Num label="Downstream radius" value={g.downstreamRadius} min={0.1} max={2} step={0.01}
+              onCommit={(v) => set('geometry', { downstreamRadius: v })} />
+          </>
+        ) : (
+          <div className="note">Custom contour from the spline in the QUASI-1D tab, scaled to the sized throat. Drag its points there to reshape the wall.</div>
+        )}
+        {info && (
+          <div className="kv">
+            <span className="k">Throat / exit ⌀</span><span className="v">{(info.Rt * 2000).toFixed(1)} / {(info.Re * 2000).toFixed(0)} mm</span>
+            <span className="k">Chamber ⌀</span><span className="v">{(info.Rc * 2000).toFixed(0)} mm</span>
+            {Number.isFinite(info.thetaN) && (<><span className="k">θn / θe</span><span className="v">{info.thetaN.toFixed(1)}° / {info.thetaE.toFixed(1)}°</span></>)}
+            <span className="k">Nozzle length</span><span className="v">{fmtLen(info.nozzleLength)}</span>
+            <span className="k">Overall length</span><span className="v">{fmtLen(info.totalLength)}</span>
+            <span className="k">L* achieved</span><span className="v">{info.lstar.toFixed(2)} m</span>
+          </div>
+        )}
+        {!resolved.geometry.ok && <div className="note bad">{resolved.geometry.error}</div>}
+      </Section>
+
+      <Section id="mesh" num="04" title="Mesh" meta={stats ? `${(stats.cells / 1000).toFixed(1)}k cells` : undefined}>
+        <Seg full value={c.mesh.preset} label="Mesh resolution"
+          onChange={(v) => set('mesh', { preset: v, ...(v !== 'custom' ? { cellsPerThroatRadius: MESH_PRESETS[v] } : {}) })}
+          options={[{ v: 'fast', label: 'FAST' }, { v: 'fine', label: 'FINE' }, { v: 'ultra', label: 'ULTRA' }, { v: 'custom', label: 'CUSTOM' }]} />
+        {c.mesh.preset === 'custom' && (
+          <Num label="Cells per throat radius" value={c.mesh.cellsPerThroatRadius} min={3} max={64} step={1}
+            onCommit={(v) => set('mesh', { cellsPerThroatRadius: Math.round(v) })} />
+        )}
+        <Num label="Exit radial spacing" unit="× Δz" value={c.mesh.exitSpacing} min={0.5} max={4} step={0.1}
+          onCommit={(v) => set('mesh', { exitSpacing: v })}
+          tip="Radial cell size at the exit plane relative to the axial size. Smaller = more rows inside the nozzle." />
+        <Num label="Plume length" unit="× L" value={c.mesh.plumeLength} min={0.2} max={15} step={0.5}
+          onCommit={(v) => set('mesh', { plumeLength: v })} tip="Domain length past the exit plane, in nozzle lengths." />
+        <Num label="Domain radius" unit="× r" value={c.mesh.radialExtent} min={1.5} max={25} step={0.5}
+          onCommit={(v) => set('mesh', { radialExtent: v })} tip="Domain radius in maximum wall radii." />
+        <Num label="Growth ratio" value={c.mesh.growth} min={1} max={1.15} step={0.005}
+          onCommit={(v) => set('mesh', { growth: v })} />
+        <div className="row">
+          <span className="lbl">Engine body<InfoTip text="Solid base: the engine is a solid block ending flat at the exit plane. Thin shell: a free nozzle with open air around it." /></span>
+          <Seg value={c.mesh.body} label="Engine body" onChange={(v) => set('mesh', { body: v })}
+            options={[{ v: 'base', label: 'SOLID' }, { v: 'thin', label: 'SHELL' }]} />
+        </div>
+        {stats && (
+          <div className="kv">
+            <span className="k">Cells (fluid)</span><span className="v">{stats.cells.toLocaleString()} ({stats.fluidCells.toLocaleString()})</span>
+            <span className="k">Rows across throat</span><span className="v">{stats.cellsAcrossThroat}</span>
+            <span className="k">Finest cell</span><span className="v">{fmtLen(Math.min(stats.dzMin, stats.hrMin))}</span>
+            <span className="k">Solver memory</span><span className="v">≈ {memMB.toFixed(0)} MB</span>
+          </div>
+        )}
+      </Section>
+
+      <Section id="bc" num="05" title="Boundary conditions" meta={c.bc.start === 'ramp' ? 'RAMP' : 'IMPULSIVE'}>
+        <div className="row">
+          <span className="lbl">Start<InfoTip text="Impulsive: the chamber jumps to full pressure (diaphragm burst). Ramp: chamber pressure rises smoothly over the ramp time (transient runs)." /></span>
+          <Seg value={c.bc.start} label="Start type" onChange={(v) => set('bc', { start: v })}
+            options={[{ v: 'impulsive', label: 'IMPULSIVE' }, { v: 'ramp', label: 'RAMP' }]} />
+        </div>
+        {c.bc.start === 'ramp' && (
+          <Num label="Ramp time" unit="ms" scale={1000} value={c.bc.rampTime} min={1e-5} max={0.05} step={0.05}
+            onCommit={(v) => set('bc', { rampTime: v })} />
+        )}
+        <Num label="Ambient temperature" unit="K" value={c.operating.Ta} min={150} max={400} step={1}
+          onCommit={(v) => set('operating', { Ta: v })} />
+        <div className="note">Inlet: total-pressure reservoir at (P0, Tc). Walls: slip (Euler) or no-slip (viscous-lite). Axis: symmetry. Far field: pressure outlet at Pa, ambient inflow.</div>
+      </Section>
+
+      <Section id="solver" num="06" title="Solver" meta={`${s.flux.toUpperCase()} · ${s.mode === 'steady' ? 'STEADY' : 'TRANSIENT'}`}>
+        <div className="row">
+          <span className="lbl">Model</span>
+          <Seg value={s.model} label="Flow model" onChange={(v) => set('solver', { model: v })}
+            options={[{ v: 'euler', label: 'EULER' }, { v: 'viscous', label: 'VISCOUS-LITE' }]} />
+        </div>
+        {s.model === 'viscous' && (
+          <Num label="Effective ν" unit="m²/s" value={s.kinematicViscosity} min={1e-6} max={0.05} step={0.0005}
+            onCommit={(v) => set('solver', { kinematicViscosity: v })}
+            tip="Physical plus unresolved-mixing viscosity of the operator-split diffusion model. Approximate; not a turbulence model." />
+        )}
+        <div className="row">
+          <span className="lbl">Mode<InfoTip text="Transient: time-accurate, shows startup and unsteady structures. Steady: local time stepping drives the residual down; plume shear layers may keep it from converging fully." /></span>
+          <Seg value={s.mode} label="Run mode" onChange={(v) => set('solver', { mode: v })}
+            options={[{ v: 'transient', label: 'TRANSIENT' }, { v: 'steady', label: 'STEADY' }]} />
+        </div>
+        <div className="row">
+          <span className="lbl">Flux</span>
+          <Seg value={s.flux} label="Flux" onChange={(v) => set('solver', { flux: v })}
+            options={[{ v: 'hllc', label: 'HLLC' }, { v: 'rusanov', label: 'RUSANOV' }]} />
+        </div>
+        <div className="row">
+          <span className="lbl">Accuracy</span>
+          <Seg value={s.order} label="Order" onChange={(v) => set('solver', { order: v })}
+            options={[{ v: 1, label: '1ST' }, { v: 2, label: '2ND' }]} />
+        </div>
+        <div className="row">
+          <label>Limiter</label>
+          <select value={s.limiter} onChange={(e) => set('solver', { limiter: e.target.value as Limiter })} disabled={s.order === 1}>
+            <option value="minmod">minmod (robust)</option>
+            <option value="vanleer">van Leer</option>
+            <option value="mc">MC</option>
+            <option value="superbee">superbee (sharp)</option>
+          </select>
+        </div>
+        <div className="row">
+          <span className="lbl">Time integration</span>
+          <Seg value={s.rk} label="Runge-Kutta" onChange={(v) => set('solver', { rk: v })}
+            options={[{ v: 2, label: 'SSP-RK2' }, { v: 3, label: 'SSP-RK3' }]} />
+        </div>
+        <Num label="CFL" value={s.cfl} min={0.05} max={0.9} step={0.05} onCommit={(v) => set('solver', { cfl: v })} />
+        <Num label="Max iterations" value={s.maxIters} min={10} max={10_000_000} step={1000}
+          onCommit={(v) => set('solver', { maxIters: Math.round(v) })} />
+        {s.mode === 'steady' && (
+          <Num label="Residual target" unit="decades" value={s.tolOrders} min={1} max={10} step={0.5}
+            onCommit={(v) => set('solver', { tolOrders: v })} />
+        )}
+        <div className="row">
+          <span className="lbl">Execution<InfoTip text="Auto uses the WebGPU solver when the browser offers it and the CPU worker otherwise. The run's provenance records the path used and any fallback reason." /></span>
+          <Seg value={s.backend} label="Backend" onChange={(v) => set('solver', { backend: v })}
+            options={[{ v: 'auto', label: 'AUTO' }, { v: 'gpu', label: 'GPU' }, { v: 'cpu', label: 'CPU' }]} />
+        </div>
+      </Section>
+
+      <div className="run-bar">
+        <div className="run-buttons">
+          {running
+            ? <button className="btn" onClick={run.onPause}>PAUSE</button>
+            : <button className="btn primary" onClick={run.onRun} disabled={!resolved.geometry.ok}>
+                {run.status === 'idle' || run.status === 'done' || run.status === 'error' ? 'RUN' : 'RESUME'}
+              </button>}
+          <button className="btn" onClick={run.onStep} disabled={running || run.status === 'idle'}>STEP</button>
+          <button className="btn" onClick={run.onRestart} disabled={!resolved.geometry.ok}>RESTART</button>
+        </div>
+        <div className="row" style={{ margin: 0 }}>
+          <Toggle label="Auto-run on change" checked={run.autoRun} onChange={run.setAutoRun} />
+          <Seg value={run.speed} label="Speed" onChange={run.setSpeed}
+            options={[{ v: 1, label: '1×' }, { v: 2, label: '2×' }, { v: 4, label: '4×' }]} />
+        </div>
+      </div>
+    </aside>
+  );
+}

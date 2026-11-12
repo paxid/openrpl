@@ -62,10 +62,10 @@ export const fieldDef = (id: FieldId): FieldDef => FIELDS.find((f) => f.id === i
 const RHO_FLOOR = 1e-5;
 const P_FLOOR = 1e-2;
 
+export interface Primitives { r: Float32Array; u: Float32Array; v: Float32Array; p: Float32Array }
+
 /** Primitive variables (ρ, u, v, p) for every cell. */
-export function primitives(s: FlowState): {
-  r: Float32Array; u: Float32Array; v: Float32Array; p: Float32Array;
-} {
+export function primitives(s: FlowState): Primitives {
   const n = s.rho.length;
   const r = new Float32Array(n), u = new Float32Array(n), v = new Float32Array(n), p = new Float32Array(n);
   const g1 = s.gamma - 1;
@@ -104,12 +104,15 @@ function ddr(q: Float32Array, m: Mesh, i: number, j: number, odd = false): numbe
   return (q[t] - q[b]) / (rc[t] - rc[b]);
 }
 
-/** Compute a derived field into `out` (solid cells are written as NaN). */
-export function computeField(id: FieldId, s: FlowState, out?: Float32Array): Float32Array {
+/**
+ * Compute a derived field into `out` (solid cells are written as NaN). Pass
+ * `prims` to reuse primitives already computed for this state.
+ */
+export function computeField(id: FieldId, s: FlowState, out?: Float32Array, prims?: Primitives): Float32Array {
   const m = s.mesh;
   const n = m.nx * m.ny;
   const res = out ?? new Float32Array(n);
-  const { r, u, v, p } = primitives(s);
+  const { r, u, v, p } = prims ?? primitives(s);
   const g = s.gamma, g1 = g - 1;
   const cp = (g * s.R) / g1;
   const sRef = Math.log(s.P0 / Math.pow(s.P0 / (s.R * s.T0), g)); // chamber gas

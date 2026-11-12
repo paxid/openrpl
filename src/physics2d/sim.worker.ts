@@ -1,109 +1,196 @@
-import { Sim, type Grid2D, type SimConfig } from './euler2d';
+import { CpuBackend, type SolverBackend } from './backend';
+import type { SimConfig } from './euler2d';
+import type { Mesh } from './mesh';
 
 // Dedicated worker: page-visibility timer throttling does not apply here, so
-// the simulation keeps running at full rate even when the tab is backgrounded,
-// and the UI thread never blocks on CFD steps.
+// the solver keeps running at full rate in background tabs and the UI thread
+// never blocks on CFD steps.
+
+export type BackendChoice = 'auto' | 'gpu' | 'cpu';
+export type Speed = 1 | 2 | 4;
 
 export type WorkerCommand =
-  | { type: 'init'; grid: Grid2D; cfg: SimConfig }
-  | { type: 'p0'; value: number }
+  | {
+    type: 'init'; runId: number; mesh: Mesh; cfg: SimConfig;
+    cfl: number; maxIters: number; tolOrders: number; backend: BackendChoice; autoRun: boolean;
+  }
   | { type: 'running'; value: boolean }
-  | { type: 'field'; value: FieldName }
-  | { type: 'speed'; value: 1 | 2 | 4 }
-  | { type: 'frame-ready'; recycle?: ArrayBuffer }
-  | { type: 'reset' };
+  | { type: 'step'; n: number }
+  | { type: 'p0'; value: number }
+  | { type: 'speed'; value: Speed }
+  | { type: 'frame-ready'; recycle?: ArrayBuffer[] };
 
-export type FieldName = 'mach' | 'pressure' | 'temperature';
-
-export interface FramePayload {
+export interface FrameEvent {
   type: 'frame';
+  runId: number;
   t: number;
   steps: number;
-  field: FieldName;
-  data: ArrayBuffer; // Float32Array of the sampled field, nx*ny
+  residual: number;
+  residualHistory: number[];
+  residualStride: number;
+  stepsPerSec: number;
+  simRate: number;          // simulated seconds per wall second
+  buffers: ArrayBuffer[];   // rho, mu, mv, E (Float32)
 }
 
-const wctx = globalThis as unknown as {
+export type WorkerEvent =
+  | { type: 'ready'; runId: number; backend: 'cpu' | 'gpu'; fallbackReason?: string; ambient: number }
+  | FrameEvent
+  | { type: 'done'; runId: number; reason: 'converged' | 'max-iters' }
+  | { type: 'error'; runId: number; message: string };
+
+const ctx = globalThis as unknown as {
   onmessage: ((e: MessageEvent<WorkerCommand>) => void) | null;
-  postMessage(msg: FramePayload, transfer?: Transferable[]): void;
+  postMessage(msg: WorkerEvent, transfer?: Transferable[]): void;
 };
 
-let grid: Grid2D | null = null;
-let cfg: SimConfig | null = null;
-let sim: Sim | null = null;
-let running = true;
-let field: FieldName = 'mach';
-let timer: ReturnType<typeof setInterval> | null = null;
+// Speed trades frame rate for compute duty cycle.
+const SPEEDS: Record<Speed, { budget: number; tick: number }> = {
+  1: { budget: 14, tick: 33 },
+  2: { budget: 34, tick: 50 },
+  4: { budget: 72, tick: 90 },
+};
+
+let backend: SolverBackend | null = null;
+let runId = 0;
+let n = 0;
+let running = false;
+let speed: Speed = 1;
+let cfl = 0.45;
+let maxIters = Infinity;
+let tolOrders = 3;
+let steady = false;
 let frameReady = true;
-const framePool: ArrayBuffer[] = [];
+let busy = false;
+let timer: ReturnType<typeof setInterval> | null = null;
+const pool: ArrayBuffer[][] = [];
+const rate = { steps: 0, t: 0, wall: performance.now(), sps: 0, simRate: 0 };
 
-// Speed trades render rate for compute duty cycle (compute% of wall time).
-const SPEEDS: Record<1 | 2 | 4, { budget: number; tick: number }> = {
-  1: { budget: 12, tick: 33 },
-  2: { budget: 26, tick: 45 },
-  4: { budget: 52, tick: 70 },
-};
-let speed: 1 | 2 | 4 = 1;
-
-function postFrame(): void {
-  if (!sim || !grid || !frameReady) return;
-  const buffer = framePool.pop()
-    ?? new ArrayBuffer(grid.nx * grid.ny * Float32Array.BYTES_PER_ELEMENT);
-  const output = new Float32Array(buffer);
-  if (field === 'mach') sim.mach(output);
-  else if (field === 'pressure') sim.pressure(output);
-  else sim.temperature(output);
+async function postFrame(): Promise<void> {
+  if (!backend || !frameReady) return;
+  const bufs = pool.pop() ?? [0, 1, 2, 3].map(() => new ArrayBuffer(n * 4));
+  const [r, mu, mv, E] = bufs.map((b) => new Float32Array(b));
+  await backend.readState(r, mu, mv, E);
   frameReady = false;
-  wctx.postMessage(
-    { type: 'frame', t: sim.t, steps: sim.steps, field, data: buffer },
-    [buffer],
-  );
+  ctx.postMessage({
+    type: 'frame', runId,
+    t: backend.t, steps: backend.steps,
+    residual: backend.residualNormalized,
+    residualHistory: backend.residualHistory.slice(),
+    residualStride: backend.residualStride,
+    stepsPerSec: rate.sps, simRate: rate.simRate,
+    buffers: bufs,
+  }, bufs);
 }
 
-function start(): void {
+function updateRate(): void {
+  if (!backend) return;
+  const now = performance.now();
+  const dt = (now - rate.wall) / 1000;
+  if (dt >= 0.5) {
+    rate.sps = (backend.steps - rate.steps) / dt;
+    rate.simRate = (backend.t - rate.t) / dt;
+    rate.steps = backend.steps; rate.t = backend.t; rate.wall = now;
+  }
+}
+
+async function tick(): Promise<void> {
+  if (!backend || busy) return;
+  busy = true;
+  try {
+    if (running) {
+      const left = maxIters - backend.steps;
+      await backend.advance(SPEEDS[speed].budget, cfl, Math.max(0, left));
+      updateRate();
+      if (steady && backend.steps > 50 && backend.residualNormalized <= Math.pow(10, -tolOrders)) {
+        running = false;
+        await postFrame();
+        ctx.postMessage({ type: 'done', runId, reason: 'converged' });
+      } else if (backend.steps >= maxIters) {
+        running = false;
+        await postFrame();
+        ctx.postMessage({ type: 'done', runId, reason: 'max-iters' });
+      }
+    }
+    await postFrame();
+  } catch (err) {
+    running = false;
+    ctx.postMessage({ type: 'error', runId, message: String(err) });
+  } finally {
+    busy = false;
+  }
+}
+
+function restartTimer(): void {
   if (timer !== null) clearInterval(timer);
-  const { budget, tick } = SPEEDS[speed];
-  timer = setInterval(() => {
-    if (!sim || !running) return;
-    const t0 = performance.now();
-    while (performance.now() - t0 < budget) sim.step(1, 0.4);
-    postFrame();
-  }, tick);
+  timer = setInterval(() => { void tick(); }, SPEEDS[speed].tick);
 }
 
-wctx.onmessage = (e: MessageEvent<WorkerCommand>) => {
+async function createBackend(
+  mesh: Mesh, cfg: SimConfig, choice: BackendChoice,
+): Promise<{ backend: SolverBackend; fallbackReason?: string }> {
+  if (choice !== 'cpu') {
+    try {
+      const { GpuBackend } = await import('./gpu/gpuBackend');
+      const gpu = await GpuBackend.create(mesh, cfg);
+      if (gpu.backend) return { backend: gpu.backend };
+      if (choice === 'gpu') return { backend: new CpuBackend(mesh, cfg), fallbackReason: gpu.reason };
+      return { backend: new CpuBackend(mesh, cfg), fallbackReason: gpu.reason };
+    } catch (err) {
+      return { backend: new CpuBackend(mesh, cfg), fallbackReason: `WebGPU path failed: ${String(err)}` };
+    }
+  }
+  return { backend: new CpuBackend(mesh, cfg) };
+}
+
+ctx.onmessage = (e: MessageEvent<WorkerCommand>) => {
   const m = e.data;
   switch (m.type) {
-    case 'init':
-      grid = m.grid;
-      cfg = m.cfg;
-      sim = new Sim(grid, cfg);
-      framePool.length = 0;
+    case 'init': {
+      backend?.dispose();
+      backend = null;
+      runId = m.runId;
+      n = m.mesh.nx * m.mesh.ny;
+      cfl = m.cfl; maxIters = m.maxIters; tolOrders = m.tolOrders;
+      steady = m.cfg.mode === 'steady';
+      pool.length = 0;
       frameReady = true;
-      running = true;
-      start();
-      postFrame();
+      running = false;
+      const id = m.runId;
+      void createBackend(m.mesh, m.cfg, m.backend).then(({ backend: b, fallbackReason }) => {
+        if (id !== runId) { b.dispose(); return; }
+        backend = b;
+        rate.steps = 0; rate.t = 0; rate.wall = performance.now(); rate.sps = 0; rate.simRate = 0;
+        ctx.postMessage({ type: 'ready', runId, backend: b.kind, fallbackReason, ambient: b.ambientPressure });
+        running = m.autoRun;
+        restartTimer();
+        void postFrame();
+      });
       break;
-    case 'p0':
-      if (cfg) cfg.P0 = m.value; // live throttle: Sim reads cfg each step
-      break;
+    }
     case 'running':
       running = m.value;
       break;
-    case 'field':
-      field = m.value;
-      postFrame(); // redraw immediately even while paused
+    case 'step':
+      if (backend && !busy) {
+        busy = true;
+        void Promise.resolve(backend.advance(1e9, cfl, m.n)).then(async () => {
+          busy = false;
+          frameReady = true;
+          await postFrame();
+        });
+      }
+      break;
+    case 'p0':
+      backend?.setP0(m.value);
       break;
     case 'speed':
       speed = m.value;
-      if (sim) start();
+      if (backend) restartTimer();
       break;
     case 'frame-ready':
-      if (m.recycle) framePool.push(m.recycle);
+      if (m.recycle && m.recycle.length === 4 && m.recycle[0].byteLength === n * 4) pool.push(m.recycle);
       frameReady = true;
-      break;
-    case 'reset':
-      if (grid && cfg) { sim = new Sim(grid, cfg); postFrame(); }
       break;
   }
 };

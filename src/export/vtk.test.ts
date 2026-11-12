@@ -84,3 +84,20 @@ describe('writeVtkRectilinear', () => {
     })).toThrow(/expected 36/);
   });
 });
+
+describe('structured grid', () => {
+  it('writes a curvilinear header and big-endian points', async () => {
+    const { writeVtkStructured } = await import('./vtk');
+    const pts = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 2, 0]; // 2x2 nodes, sloped top
+    const out = writeVtkStructured({ title: 'grid', nx: 1, ny: 1, points: pts,
+      fields: [{ name: 'p', data: Float32Array.from([5]), components: 1 }] });
+    const head = new TextDecoder().decode(out.slice(0, 120));
+    expect(head).toContain('DATASET STRUCTURED_GRID');
+    expect(head).toContain('DIMENSIONS 2 2 1');
+    expect(head).toContain('POINTS 4 float');
+    const start = head.indexOf('POINTS 4 float\n') + 'POINTS 4 float\n'.length;
+    const dv = new DataView(out.buffer, out.byteOffset + start);
+    expect(dv.getFloat32(10 * 4, false)).toBe(2); // last node's y
+    expect(() => writeVtkStructured({ title: 'x', nx: 1, ny: 1, points: [0], fields: [] })).toThrow();
+  });
+});

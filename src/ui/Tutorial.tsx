@@ -6,7 +6,7 @@ export interface TourStep {
   body: string;
 }
 
-export const TOUR_STEPS: TourStep[] = [
+export const QUASI1D_STEPS: TourStep[] = [
   {
     target: null,
     title: 'OpenRPL',
@@ -49,9 +49,48 @@ export const TOUR_STEPS: TourStep[] = [
   },
 ];
 
-interface Props { onClose(): void }
+export const STUDIO_STEPS: TourStep[] = [
+  {
+    target: null,
+    title: 'OpenRPL Flowfield Studio',
+    body: 'A 2D axisymmetric CFD workbench for rocket nozzles and plumes. You define a case on the left, the solver runs in the background, and the flowfield, diagnostics, and verification against quasi-1D theory update live. This tour takes a minute.',
+  },
+  {
+    target: '[data-tour="setup"]',
+    title: 'Case setup',
+    body: 'Six modules define the run: propellant and operating point, sizing, nozzle contour (Rao bell, conical, or your own spline), mesh, boundary conditions, and solver settings. With auto-run on, any change restarts the solve; the throttle slider drives the running solver live.',
+  },
+  {
+    target: '[data-tour="vbar"]',
+    title: 'Viewer controls',
+    body: 'Pick any of 13 fields (density with the ShockXRay colormap and schlieren show shocks best), colormaps and log scales, overlays like the sonic line and streamlines, and tools: PROBE places point probes, LINE samples a profile between two clicks. EXPORT saves PNG, video, VTK for ParaView, CSV, projects, and DXF.',
+  },
+  {
+    target: '[data-tour="stage"]',
+    title: 'The flowfield',
+    body: 'The engine body is drawn hatched; the mesh follows the wall exactly. Scroll to zoom, drag to pan, double-click to fit. Hover anywhere for the local value. The startup blast, shock diamonds, and Mach disk all come out of the equations.',
+  },
+  {
+    target: '[data-tour="playback"]',
+    title: 'Playback',
+    body: 'Every run is recorded. Leave LIVE to scrub or replay the startup frame by frame, switch fields on recorded frames, and export the playback as video.',
+  },
+  {
+    target: '[data-tour="results"]',
+    title: 'Results and diagnostics',
+    body: 'Thrust and mass flow integrated over the 2D exit plane, compared with quasi-1D theory, plus run status and warnings: separation screening, coarse throat resolution, stale results.',
+  },
+  {
+    target: '[data-tour="dock"]',
+    title: 'Analysis',
+    body: 'Residual history and convergence, profiles along the axis, wall, and exit plane against the 1D solution, probe histories, the full verification table, mesh cost, boundary conditions, and provenance for every run.',
+  },
+];
 
-export function Tutorial({ onClose }: Props) {
+interface Props { onClose(): void; steps?: TourStep[] }
+
+export function Tutorial({ onClose, steps = STUDIO_STEPS }: Props) {
+  const TOUR_STEPS = steps;
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const step = TOUR_STEPS[i];

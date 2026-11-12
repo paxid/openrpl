@@ -121,10 +121,11 @@ export function classifyConvergence(
   }
   const den = recent.length * sxx - sx * sx;
   const slope = den ? ((recent.length * sxy - sx * sy) / den) * 1000 : 0;
-  if (last > 0.5) return { state: 'diverging', orders, slope, label: 'Diverging' };
   if (mode === 'transient') {
+    // the residual is |∂ρ/∂t|: during start-up it grows with the physics
     return { state: 'unsteady', orders, slope, label: 'Time-accurate run' };
   }
+  if (last > 0.5) return { state: 'diverging', orders, slope, label: 'Diverging' };
   if (orders >= tolOrders) return { state: 'converged', orders, slope, label: `Converged (${orders.toFixed(1)} decades)` };
   if (slope < -0.2) return { state: 'converging', orders, slope, label: `Converging (${orders.toFixed(1)} decades)` };
   if (slope > 0.5) return { state: 'diverging', orders, slope, label: 'Residual rising' };

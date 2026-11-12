@@ -98,7 +98,7 @@ export default function Generator() {
     }));
   };
 
-  const openInWorkbench = (view: 'design' | 'flowfield') => {
+  const openInWorkbench = (view: 'quasi1d' | 'studio') => {
     if (!selected) return;
     const scaledPoints = selected.points.map((point) => ({
       x: point.x * selected.scale,
@@ -123,7 +123,7 @@ export default function Generator() {
       <header className="generator-header">
         <a className="generator-brand" href="/">OPENRPL <span>/ SYNTHESIS LAB</span></a>
         <nav className="generator-nav" aria-label="Workbench views">
-          <a href="/">DESIGN</a><a href="/?view=flowfield">FLOWFIELD</a><a className="active" href="/generate">GENERATE</a>
+          <a href="/?view=studio">STUDIO</a><a href="/?view=quasi1d">QUASI-1D</a><a className="active" href="/generate">SYNTHESIS</a>
         </nav>
         <div className="generator-status"><i /> SOLVER STACK READY</div>
       </header>
@@ -193,8 +193,8 @@ export default function Generator() {
               <Contour candidate={selected} />
 
               <div className="result-actions">
-                <button onClick={() => openInWorkbench('design')}>OPEN IN DESIGN</button>
-                <button className="primary" onClick={() => openInWorkbench('flowfield')}>VALIDATE IN 2D CFD →</button>
+                <button onClick={() => openInWorkbench('quasi1d')}>OPEN IN QUASI-1D</button>
+                <button className="primary" onClick={() => openInWorkbench('studio')}>VALIDATE IN FLOWFIELD STUDIO →</button>
               </div>
 
               <div className="solution-status">

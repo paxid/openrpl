@@ -8,11 +8,19 @@
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; }
 
-.workbench { display: grid; height: 100%; grid-template-rows: 48px 1fr;
+.app { display: grid; height: 100%; grid-template-rows: 48px minmax(0, 1fr); }
+.app-head { display: flex; align-items: center; gap: 16px; padding: 0 20px;
+  border-bottom: 1px solid var(--line); min-width: 0; }
+.app-body { min-height: 0; min-width: 0; }
+.case-name { background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--muted);
+  font: 11px var(--mono); padding: 4px 8px; min-width: 0; width: 230px; }
+.case-name:hover, .case-name:focus { border-color: var(--line); color: var(--text); outline: none; }
+.workbench { display: grid; height: 100%; grid-template-rows: minmax(0, 1fr);
   grid-template-columns: 250px 1fr 300px;
-  grid-template-areas: "head head head" "controls canvas telemetry"; }
-.workbench-head { grid-area: head; display: flex; align-items: center; gap: 16px;
-  padding: 0 20px; border-bottom: 1px solid var(--line); }
+  grid-template-areas: "controls canvas telemetry"; }
+.q1d-note { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); color: var(--muted);
+  font: 10px var(--mono); letter-spacing: 0.12em; background: rgba(11, 14, 26, 0.8);
+  border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; pointer-events: none; }
 .wordmark { font-family: var(--mono); font-size: 13px; letter-spacing: 0.22em;
   color: var(--text); }
 .wordmark span { color: var(--muted); }
@@ -241,8 +249,10 @@ input[type="range"]::-moz-range-thumb {
   .readout-grid .readout .v { font-size: 14px; }
 }
 @media (max-width: 760px) {
-  .workbench { grid-template-rows: 48px auto 1fr auto; grid-template-columns: 1fr;
-    grid-template-areas: "head" "controls" "canvas" "telemetry"; height: auto; }
+  .workbench { grid-template-rows: auto 1fr auto; grid-template-columns: 1fr;
+    grid-template-areas: "controls" "canvas" "telemetry"; height: auto; }
+  .app { height: auto; min-height: 100%; }
+  .case-name { display: none; }
   .canvas-wrap { min-height: 320px; }
 }
 
