@@ -1,0 +1,191 @@
+import { RU } from '../physics/gas';
+import { solveEngine, type EngineSolution } from '../physics/engine';
+import type { ControlPoint, GeometryResult } from '../physics/geometry';
+import { conicalPreset } from '../physics/geometry';
+import {
+  contourGeometry, DEFAULT_CONTOUR, type ContourInfo, type ContourSpec,
+} from '../physics/contour';
+import { screenSeparation, type SeparationResult } from '../physics/separation';
+import { DEFAULT_MESH, MESH_PRESETS, type MeshPreset, type MeshSpec } from '../physics2d/mesh';
+import type { FluxScheme, Limiter, RunMode, SimConfig } from '../physics2d/euler2d';
+
+/**
+ * One case: everything needed to reproduce a flowfield run. The Studio, the
+ * quasi-1D view, studies, and reports all read this single object.
+ */
+export interface CaseSpec {
+  version: 1;
+  name: string;
+  gas: { propellant: string; gamma: number; Tc: number; mw: number };
+  operating: { P0: number; Pa: number; Ta: number; throttle: number };
+  sizing: { mode: 'throat' | 'thrust' | 'mdot'; throatDiameter: number; thrust: number; mdot: number };
+  geometry: ContourSpec;
+  mesh: { preset: MeshPreset | 'custom' } & MeshSpec;
+  bc: { start: 'impulsive' | 'ramp'; rampTime: number };
+  solver: {
+    model: 'euler' | 'viscous';
+    mode: RunMode;
+    flux: FluxScheme;
+    order: 1 | 2;
+    limiter: Limiter;
+    rk: 2 | 3;
+    cfl: number;
+    maxIters: number;
+    tolOrders: number;
+    backend: 'auto' | 'gpu' | 'cpu';
+    kinematicViscosity: number;
+  };
+}
+
+export const DEFAULT_CASE: CaseSpec = {
+  version: 1,
+  name: 'LOX/RP-1 sea-level bell',
+  gas: { propellant: 'lox-rp1', gamma: 1.22, Tc: 3670, mw: 23.3 },
+  operating: { P0: 7e6, Pa: 101325, Ta: 300, throttle: 1 },
+  sizing: { mode: 'throat', throatDiameter: 0.05, thrust: 25000, mdot: 8 },
+  geometry: { ...DEFAULT_CONTOUR, family: 'bell', expansionRatio: 12 },
+  mesh: { preset: 'fast', ...DEFAULT_MESH },
+  bc: { start: 'ramp', rampTime: 0.4e-3 },
+  solver: {
+    model: 'euler', mode: 'transient', flux: 'hllc', order: 2, limiter: 'vanleer', rk: 2,
+    cfl: 0.45, maxIters: 20000, tolOrders: 3, backend: 'auto', kinematicViscosity: 1.5e-3,
+  },
+};
+
+/** The custom family starts from the quasi-1D view's spline. */
+export const DEFAULT_CUSTOM_POINTS: ControlPoint[] = conicalPreset();
+
+export interface ResolvedCase {
+  geometry: GeometryResult;
+  info: ContourInfo | null;
+  polyline: { x: number; r: number }[];
+  throatRadius: number;
+  oneD: EngineSolution | null;           // quasi-1D solution at the operating point
+  oneDDesign: EngineSolution | null;     // quasi-1D at full throttle (sizing basis)
+  separation: { summerfield: SeparationResult; schmucker: SeparationResult } | null;
+  sizingNote: string;
+}
+
+const gasInputs = (c: CaseSpec, P0: number) => ({
+  P0, T0: c.gas.Tc, gamma: c.gas.gamma, mw: c.gas.mw, Pa: c.operating.Pa,
+});
+
+/** Throat radius from the sizing mode (thrust and mass flow scale with Rt²). */
+function sizedThroatRadius(c: CaseSpec): { Rt: number; note: string } {
+  if (c.sizing.mode === 'throat') {
+    return { Rt: Math.max(1e-4, c.sizing.throatDiameter / 2), note: `Throat ⌀${(c.sizing.throatDiameter * 1000).toFixed(1)} mm (given)` };
+  }
+  const unit = contourGeometry({ ...c.geometry, throatRadius: 1 });
+  if (!unit.geometry.ok) return { Rt: c.sizing.throatDiameter / 2, note: 'Sizing skipped: invalid contour' };
+  const s = solveEngine(unit.geometry.profile, gasInputs(c, c.operating.P0));
+  if (c.sizing.mode === 'thrust') {
+    if (!(s.thrust > 0)) return { Rt: c.sizing.throatDiameter / 2, note: 'Sizing skipped: no thrust at this operating point' };
+    const Rt = Math.sqrt(c.sizing.thrust / s.thrust);
+    return { Rt, note: `Sized for ${(c.sizing.thrust / 1000).toFixed(2)} kN at full throttle → throat ⌀${(Rt * 2000).toFixed(1)} mm` };
+  }
+  if (!(s.mdot > 0)) return { Rt: c.sizing.throatDiameter / 2, note: 'Sizing skipped: no mass flow' };
+  const Rt = Math.sqrt(c.sizing.mdot / s.mdot);
+  return { Rt, note: `Sized for ${c.sizing.mdot.toFixed(2)} kg/s → throat ⌀${(Rt * 2000).toFixed(1)} mm` };
+}
+
+export function resolveCase(c: CaseSpec): ResolvedCase {
+  const { Rt, note } = sizedThroatRadius(c);
+  const { geometry, info, polyline } = contourGeometry({ ...c.geometry, throatRadius: Rt });
+  if (!geometry.ok) {
+    return { geometry, info, polyline, throatRadius: Rt, oneD: null, oneDDesign: null, separation: null, sizingNote: note };
+  }
+  const p = geometry.profile;
+  const oneD = solveEngine(p, gasInputs(c, c.operating.P0 * c.operating.throttle));
+  const oneDDesign = c.operating.throttle === 1 ? oneD : solveEngine(p, gasInputs(c, c.operating.P0));
+  const separation = {
+    summerfield: screenSeparation(p.x, oneD.P, oneD.M, c.operating.Pa, 'summerfield', p.throatIndex),
+    schmucker: screenSeparation(p.x, oneD.P, oneD.M, c.operating.Pa, 'schmucker', p.throatIndex),
+  };
+  return { geometry, info, polyline, throatRadius: Rt, oneD, oneDDesign, separation, sizingNote: note };
+}
+
+export function meshSpecOf(c: CaseSpec): MeshSpec {
+  const cpr = c.mesh.preset === 'custom' ? c.mesh.cellsPerThroatRadius : MESH_PRESETS[c.mesh.preset];
+  return { ...c.mesh, cellsPerThroatRadius: cpr };
+}
+
+export function simConfigOf(c: CaseSpec): SimConfig {
+  return {
+    gamma: c.gas.gamma, R: RU / c.gas.mw,
+    P0: c.operating.P0 * c.operating.throttle, T0: c.gas.Tc,
+    Pa: c.operating.Pa, Ta: c.operating.Ta,
+    viscous: c.solver.model === 'viscous',
+    kinematicViscosity: c.solver.kinematicViscosity,
+    prandtl: 0.72,
+    flux: c.solver.flux, order: c.solver.order, limiter: c.solver.limiter, rk: c.solver.rk,
+    mode: c.solver.mode,
+    startRamp: c.bc.start === 'ramp' && c.solver.mode === 'transient' ? c.bc.rampTime : 0,
+    farField: 'pressure',
+  };
+}
+
+/**
+ * Stable hash of everything that changes the solution, except the throttle,
+ * which the running solver can follow live without invalidating results.
+ */
+export function solveHash(c: CaseSpec): string {
+  const { operating, ...rest } = c;
+  const key = JSON.stringify({ ...rest, name: undefined, operating: { ...operating, throttle: undefined } });
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** Parse a saved project or stored case, filling anything missing from the defaults. */
+export function parseCase(raw: unknown): CaseSpec | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const v = raw as Partial<CaseSpec>;
+  const merged: CaseSpec = {
+    ...DEFAULT_CASE,
+    ...v,
+    version: 1,
+    gas: { ...DEFAULT_CASE.gas, ...(v.gas ?? {}) },
+    operating: { ...DEFAULT_CASE.operating, ...(v.operating ?? {}) },
+    sizing: { ...DEFAULT_CASE.sizing, ...(v.sizing ?? {}) },
+    geometry: { ...DEFAULT_CASE.geometry, ...(v.geometry ?? {}) },
+    mesh: { ...DEFAULT_CASE.mesh, ...(v.mesh ?? {}) },
+    bc: { ...DEFAULT_CASE.bc, ...(v.bc ?? {}) },
+    solver: { ...DEFAULT_CASE.solver, ...(v.solver ?? {}) },
+  };
+  const nums = [
+    merged.gas.gamma, merged.gas.Tc, merged.gas.mw, merged.operating.P0, merged.operating.Pa,
+    merged.operating.Ta, merged.operating.throttle, merged.geometry.expansionRatio,
+  ];
+  if (!nums.every(isNum)) return null;
+  if (merged.geometry.family === 'custom' && !Array.isArray(merged.geometry.customPoints)) {
+    merged.geometry.customPoints = DEFAULT_CUSTOM_POINTS;
+  }
+  return merged;
+}
+
+export interface ProjectFile {
+  app: 'openrpl';
+  kind: 'project';
+  version: 1;
+  savedAt: string;
+  case: CaseSpec;
+}
+
+export function projectFile(c: CaseSpec): ProjectFile {
+  return { app: 'openrpl', kind: 'project', version: 1, savedAt: new Date().toISOString(), case: c };
+}
+
+export function parseProject(text: string): CaseSpec | null {
+  try {
+    const v = JSON.parse(text) as Partial<ProjectFile> & Partial<CaseSpec>;
+    if (v && v.app === 'openrpl' && v.case) return parseCase(v.case);
+    return parseCase(v); // a bare case also opens
+  } catch {
+    return null;
+  }
+}
