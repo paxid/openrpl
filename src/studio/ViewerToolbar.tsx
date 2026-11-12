@@ -15,6 +15,7 @@ export interface ExportActions {
   project(): void;
   openProject(file: File): void;
   dxf(): void;
+  report(): void;
 }
 
 function Menu({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
@@ -145,6 +146,8 @@ export function ViewerToolbar(
           <div className="menu-head">Data</div>
           <button className="menu-btn" data-close onClick={exports.vtk}>Flowfield for ParaView (VTK)</button>
           <button className="menu-btn" data-close onClick={exports.fieldCsv}>All cells (CSV)</button>
+          <div className="menu-head">Report</div>
+          <button className="menu-btn" data-close onClick={exports.report}>Engineering report (print / PDF)</button>
           <div className="menu-head">Case & geometry</div>
           <button className="menu-btn" data-close onClick={exports.project}>Save project (.openrpl.json)</button>
           <button className="menu-btn" data-close onClick={() => fileRef.current?.click()}>Open project…</button>

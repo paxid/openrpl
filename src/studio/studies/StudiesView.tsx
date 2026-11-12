@@ -204,7 +204,7 @@ export function StudiesView(
 
   return (
     <div className="studies">
-      <aside className="setup study-setup" aria-label="Study setup">
+      <aside className="setup study-setup" aria-label="Study setup" data-tour="study-setup">
         <div className="sec-body" style={{ paddingTop: 14 }}>
           <div className="subhead" style={{ marginTop: 0 }}>Parameter study</div>
           <p className="note">Runs the current case several times, changing one input each time, and lines the results up side by side. Each case runs the steady solver until thrust and mass flow stop changing.</p>
@@ -273,7 +273,7 @@ export function StudiesView(
       </aside>
 
       <section className="study-main">
-        <div className="vbar" role="toolbar" aria-label="Gallery">
+        <div className="vbar" role="toolbar" aria-label="Gallery" data-tour="study-bar">
           <div className="vgroup">
             <span className="vlabel">FIELD</span>
             <select value={style.field} aria-label="Field" onChange={(e) => {
@@ -299,7 +299,7 @@ export function StudiesView(
           </div>
         </div>
 
-        <div className="study-scroll">
+        <div className="study-scroll" data-tour="study-gallery">
           {stale && <div className="note warn study-stale">The base case changed since this study ran. Run it again to compare the current design.</div>}
           {total === 0 ? (
             <div className="study-empty">

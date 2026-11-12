@@ -17,6 +17,8 @@ import { PlaybackStrip, type Playback } from './PlaybackStrip';
 import { ResultsRail, type StudioStatus } from './ResultsRail';
 import { AnalysisDock, sampleProbes, type ProbeTrack } from './analysis/AnalysisDock';
 import { verification } from './verification';
+import { reportHtml } from './report';
+import { ReportOverlay } from './ReportOverlay';
 import {
   exportDXF, exportFieldCSV, exportPNG, exportProject, exportSequence, exportVideo, exportVTK,
 } from './exporters';
@@ -83,6 +85,8 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
   const [pb, setPbState] = useState<Playback>({ live: true, index: 0, playing: false, loop: true, fps: 15 });
   const setPb = useCallback((p: Partial<Playback>) => setPbState((x) => ({ ...x, ...p })), []);
   const [presentation, setPresentation] = useState(false);
+  const [report, setReport] = useState<string | null>(null);
+  const closeReport = useCallback(() => setReport(null), []);
   const [tick, setTick] = useState(0);
   const [aTick, setATick] = useState(0);
   const [metaVer, setMetaVer] = useState(0);
@@ -289,6 +293,14 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
     vtk: () => { if (frame) exportVTK(frame, c.name); },
     fieldCsv: () => { if (frame) exportFieldCSV(frame, c.name); },
     project: () => exportProject(c),
+    report: () => {
+      const img = handle.current?.compose() ?? null;
+      setReport(reportHtml({
+        c, resolved, frame, meta: rt.meta, stats, convergence: conv.label,
+        image: frame && img ? img.toDataURL('image/png') : null,
+        fieldLabel: fieldDef(display.field).label, generated: new Date(),
+      }));
+    },
     openProject: (file: File) => {
       void file.text().then((text) => {
         const parsed = parseProject(text);
@@ -351,6 +363,7 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
         onRemoveProbe={(id) => { probes.current = probes.current.filter((p) => p.id !== id); setProbeVer((x) => x + 1); }}
         onClearProbes={() => { probes.current = []; setProbeVer((x) => x + 1); }}
         line={line} stale={stale} stepsPerSec={latest?.stepsPerSec ?? 0} simRate={latest?.simRate ?? 0} />
+      {report && <ReportOverlay html={report} name={c.name} onClose={closeReport} />}
     </div>
   );
 }

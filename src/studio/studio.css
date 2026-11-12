@@ -186,3 +186,13 @@
   padding: 6px 8px; border-radius: 4px; cursor: pointer; }
 .menu-btn:hover:not(:disabled) { background: rgba(255, 160, 46, 0.1); color: var(--accent); }
 .menu-btn:disabled { color: #56617c; cursor: not-allowed; }
+
+/* ---- report overlay ------------------------------------------------------ */
+.report-overlay { position: fixed; inset: 0; z-index: 900; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  background: rgba(5, 8, 16, 0.86); backdrop-filter: blur(3px); animation: report-in 180ms ease both; }
+.report-bar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.report-bar .spacer { flex: 1; }
+.report-overlay iframe { width: min(100% - 32px, 900px); height: calc(100% - 24px); margin: 12px auto; border: none;
+  border-radius: 6px; background: #fff; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+@keyframes report-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .report-overlay { animation: none; } }

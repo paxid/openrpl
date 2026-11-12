@@ -3,7 +3,7 @@ import { useCase } from './studio/useCase';
 import { StudioView } from './studio/StudioView';
 import { Quasi1DView } from './quasi1d/Quasi1DView';
 import { StudiesView } from './studio/studies/StudiesView';
-import { Tutorial, STUDIO_STEPS, QUASI1D_STEPS } from './ui/Tutorial';
+import { Tutorial, STUDIO_STEPS, STUDIES_STEPS, QUASI1D_STEPS } from './ui/Tutorial';
 
 const TOUR_KEY = 'openrpl-tour-done-v4';
 const TAB_KEY = 'openrpl-tab-v1';
@@ -63,7 +63,7 @@ export default function App() {
         )}
         {tab === 'quasi1d' && <Quasi1DView c={c} patch={patch} resolved={resolved} />}
       </main>
-      {tour && <Tutorial onClose={closeTour} steps={tab === 'studio' ? STUDIO_STEPS : QUASI1D_STEPS} />}
+      {tour && <Tutorial key={tab} onClose={closeTour} steps={tab === 'studio' ? STUDIO_STEPS : tab === 'studies' ? STUDIES_STEPS : QUASI1D_STEPS} />}
     </div>
   );
 }

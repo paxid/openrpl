@@ -87,6 +87,29 @@ export const STUDIO_STEPS: TourStep[] = [
   },
 ];
 
+export const STUDIES_STEPS: TourStep[] = [
+  {
+    target: null,
+    title: 'Parameter studies',
+    body: 'One run answers one question. A study runs the current case several times, changing a single input (altitude, pressure ratio, chamber pressure, throttle, or expansion ratio), so you can see how the plume and the performance respond.',
+  },
+  {
+    target: '[data-tour="study-setup"]',
+    title: 'Define the sweep',
+    body: 'Pick the parameter, its range, and how many cases. Each case runs the steady solver until thrust and mass flow stop changing. FAST meshes are fine for comparing plume shapes; several cases solve in parallel on separate CPU cores.',
+  },
+  {
+    target: '[data-tour="study-bar"]',
+    title: 'Gallery display',
+    body: 'Every thumbnail shares one colour range, so the same colour means the same value in every case. Switch the field (try density on a log scale to see shock cells), then export a contact sheet PNG or the results table as CSV.',
+  },
+  {
+    target: '[data-tour="study-gallery"]',
+    title: 'Results',
+    body: 'Thumbnails update live while cases run. Below them: thrust and Isp against the swept value, with the quasi-1D prediction dashed for comparison, and a table with separation screening. OPEN loads any case back into the Studio for a closer look.',
+  },
+];
+
 interface Props { onClose(): void; steps?: TourStep[] }
 
 export function Tutorial({ onClose, steps = STUDIO_STEPS }: Props) {
