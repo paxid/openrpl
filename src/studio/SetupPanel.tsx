@@ -7,6 +7,7 @@ import type { Limiter } from '../physics2d/euler2d';
 import type { Speed } from '../physics2d/sim.worker';
 import { Section, Seg, Num, SliderRow, Toggle, fmt, fmtP, fmtLen } from './ui';
 import { InfoTip } from '../ui/InfoTip';
+import { isaAtmosphere } from '../physics/atmosphere';
 
 type Patch = (fn: (c: CaseSpec) => CaseSpec) => void;
 
@@ -16,9 +17,13 @@ const fromLog = (t: number, a: number, b: number) => a * Math.pow(b / a, t);
 const paFromSlider = (t: number) => (t <= 0 ? 0 : 100 * Math.pow(2000, t));
 const sliderFromPa = (p: number) => (p <= 0 ? 0 : Math.min(1, Math.max(0, Math.log(p / 100) / Math.log(2000))));
 
+/** Standard-atmosphere presets: ambient pressure and temperature together. */
 const ALTITUDES = [
-  { label: 'Sea level', pa: 101325 }, { label: '5 km', pa: 54020 }, { label: '10 km', pa: 26436 },
-  { label: '20 km', pa: 5475 }, { label: '30 km', pa: 1197 }, { label: 'Vacuum', pa: 0 },
+  ...[0, 5, 10, 20, 30].map((km) => {
+    const a = isaAtmosphere(km * 1000);
+    return { label: km === 0 ? 'Sea level' : `${km} km`, pa: a.p, ta: a.T as number | null };
+  }),
+  { label: 'Vacuum', pa: 0, ta: null as number | null },
 ];
 
 export interface RunControls {
@@ -79,7 +84,7 @@ export function SetupPanel(
         <div className="chips">
           {ALTITUDES.map((a) => (
             <button key={a.label} className={`chip${Math.abs(c.operating.Pa - a.pa) < 1 ? ' on' : ''}`}
-              onClick={() => set('operating', { Pa: a.pa })}>{a.label}</button>
+              onClick={() => set('operating', a.ta === null ? { Pa: a.pa } : { Pa: a.pa, Ta: a.ta })}>{a.label}</button>
           ))}
         </div>
       </Section>

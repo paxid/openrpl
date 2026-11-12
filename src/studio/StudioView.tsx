@@ -15,7 +15,8 @@ import { SetupPanel } from './SetupPanel';
 import { ViewerToolbar, type FitTarget } from './ViewerToolbar';
 import { PlaybackStrip, type Playback } from './PlaybackStrip';
 import { ResultsRail, type StudioStatus } from './ResultsRail';
-import { AnalysisDock, sampleProbes, verification, type ProbeTrack } from './analysis/AnalysisDock';
+import { AnalysisDock, sampleProbes, type ProbeTrack } from './analysis/AnalysisDock';
+import { verification } from './verification';
 import {
   exportDXF, exportFieldCSV, exportPNG, exportProject, exportSequence, exportVideo, exportVTK,
 } from './exporters';

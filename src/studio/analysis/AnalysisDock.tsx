@@ -1,20 +1,19 @@
 import { useMemo, useState } from 'react';
-import { G0 } from '../../physics/gas';
 import type { ResolvedCase, CaseSpec } from '../case';
 import type { RunMeta } from '../runtime';
 import type { FlowState, FieldId } from '../../physics2d/fields';
 import { FIELDS, computeField, fieldDef } from '../../physics2d/fields';
 import {
-  centerlineProfile, wallProfile, exitPlaneProfile, lineProfile, exitPlaneIntegrals,
-  massFlowAt, classifyConvergence, type Profile1D,
+  centerlineProfile, wallProfile, exitPlaneProfile, lineProfile,
+  classifyConvergence, type Profile1D,
 } from '../../physics2d/analysis';
-import { screenSeparation } from '../../physics/separation';
 import { SOLVER_VERSION, MIN_AMBIENT_P } from '../../physics2d/euler2d';
 import type { MeshStats } from '../../physics2d/mesh';
 import { Chart, ChartLegend, type Series } from './Chart';
 import { Seg, fmt, fmtP, fmtF, fmtLen, pct } from '../ui';
 import { toCsv } from '../../export/csv';
 import { downloadText, timestampSlug } from '../../export/download';
+import { verification } from '../verification';
 
 export interface ProbeTrack {
   id: number; z: number; r: number; color: string;
@@ -24,37 +23,6 @@ export interface ProbeTrack {
 type Tab = 'residuals' | 'profiles' | 'probes' | 'verify' | 'mesh' | 'bcs' | 'prov';
 
 const PROFILE_FIELDS: FieldId[] = ['mach', 'pressure', 'temperature', 'density', 'speed', 'pratio', 'ptotal', 'entropy'];
-
-/** 2D-vs-1D verification numbers for one frame. */
-export function verification(frame: FlowState, resolved: ResolvedCase) {
-  const ex = exitPlaneIntegrals(frame);
-  const p = resolved.geometry.ok ? resolved.geometry.profile : null;
-  const mdotThroat = p ? massFlowAt(frame, p.xThroat) : NaN;
-  const cl = centerlineProfile(frame, 'mach');
-  const m = frame.mesh;
-  const exitM = m.exitColumn !== undefined ? cl.values[m.exitColumn - 1] : NaN;
-  const wallP = wallProfile(frame, 'pressure');
-  const wallM = wallProfile(frame, 'mach');
-  let sep2D = null;
-  if (wallP && wallM && p) {
-    let start = 0;
-    while (start < wallP.x.length && wallP.x[start] < p.xThroat) start++;
-    sep2D = {
-      summerfield: screenSeparation(wallP.x, wallP.values, wallM.values, frame.Pa, 'summerfield', start),
-      schmucker: screenSeparation(wallP.x, wallP.values, wallM.values, frame.Pa, 'schmucker', start),
-    };
-  }
-  return {
-    thrust: ex?.thrust ?? NaN,
-    momentum: ex?.momentum ?? NaN,
-    pressureThrust: ex?.pressure ?? NaN,
-    mdotExit: ex?.mdot ?? NaN,
-    mdotThroat,
-    isp: ex ? ex.thrust / (ex.mdot * G0) : NaN,
-    exitM,
-    sep2D,
-  };
-}
 
 export function AnalysisDock(
   {

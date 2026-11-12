@@ -115,6 +115,7 @@ export const fmtP = (pa: number): string => {
 };
 export const fmtF = (n: number): string => {
   if (!Number.isFinite(n)) return '—';
+  if (Math.abs(n) < 0.5) return '0 N';
   return Math.abs(n) >= 1e4 ? `${(n / 1e3).toFixed(2)} kN` : `${n.toFixed(0)} N`;
 };
 export const fmtLen = (m: number): string => {

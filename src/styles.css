@@ -259,3 +259,6 @@ input[type="range"]::-moz-range-thumb {
 .chart-axis { fill: #56617c; font: 8px var(--mono); letter-spacing: 0.1em; }
 .chart-read { color: var(--text); }
 .chart-cell svg { cursor: crosshair; }
+
+.tab-pane { height: 100%; min-height: 0; min-width: 0; }
+.tab-pane[hidden] { display: none; }
