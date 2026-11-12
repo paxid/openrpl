@@ -1,11 +1,9 @@
 # OpenRPL
 
-A browser-based 1D compressible-flow rocket engine simulator. Shape a nozzle/chamber
-contour by dragging spline control points and watch propulsion telemetry — thrust,
-specific impulse, mass flow, c*, thrust coefficient — update in real time as chamber
-pressure, ambient pressure, and propellant properties change. Press **FIRE** to run an
-animated static-fire sequence (ignition → choke → shock sweep → mainstage → cutoff →
-blowdown) with a live exhaust plume, shock diamonds, and a test-stand thrust trace.
+A browser-based rocket nozzle CFD workbench. Define a thrust chamber and nozzle, run a
+2D axisymmetric compressible-flow solver in the background, and watch the startup
+blast, shock diamonds, Mach disk and plume form, while thrust and mass flow are
+integrated from the solution and checked against quasi-1D theory.
 
 Inspired by [RPL Engine Workbench](https://rocketpropulsionlab.net/product/).
 
@@ -14,73 +12,86 @@ Inspired by [RPL Engine Workbench](https://rocketpropulsionlab.net/product/).
 ```bash
 npm install
 npm run dev      # dev server (any modern browser, macOS/Windows/Linux)
-npm test         # physics test suite (Vitest)
+npm test         # test suite (Vitest)
 npm run build    # static production build in dist/
 ```
 
-## Physics model
+## Workspaces
 
-Quasi-1D steady isentropic flow of a calorically perfect gas, with full off-design
-regime handling. Given the wall contour A(x) (monotone-cubic spline through your
-control points, exactly one throat enforced), chamber stagnation conditions
-(P0, Tc, γ, molecular weight) and ambient pressure Pa, the solver classifies the
-operating point by comparing Pa against three critical back-pressures:
+**Studio** (default): the flowfield is the centre of the app.
 
-| Regime | Condition | Solution |
-|---|---|---|
-| No flow | Pa ≥ P0 | all zeros |
-| Unchoked | P_sub < Pa < P0 | subsonic venturi flow, exit matched to Pa |
-| Shock in nozzle | P_nse < Pa ≤ P_sub | normal-shock location solved by bisection so the post-shock subsonic diffusion recovers exactly to Pa |
-| Overexpanded | Pe < Pa ≤ P_nse | full supersonic expansion, negative pressure thrust; Summerfield separation warning when Pe < 0.4·Pa |
-| Ideally expanded | Pa = Pe | — |
-| Underexpanded | Pa < Pe (incl. vacuum) | — |
+- *Setup* (left): six modules. Engine and operating point (propellant, chamber
+  pressure, live throttle, ambient pressure with standard-atmosphere presets), sizing
+  by throat, thrust or mass flow, nozzle and chamber (Rao bell, conical, or the
+  custom spline), mesh (FAST/FINE/ULTRA or custom), boundary conditions (ramped or
+  impulsive start), and solver (HLLC or Rusanov, MUSCL limiters, SSP-RK2/3, transient
+  or steady, CFL, iteration cap). With auto-run on, a change restarts the solve.
+- *Viewer*: WebGL field renderer on the body-fitted mesh. 13 fields (Mach,
+  pressure, p/Pa, temperature, density, velocity, schlieren, vorticity, total
+  pressure and temperature, entropy), colormaps including ShockXRay, linear, log,
+  diverging and schlieren scales, range lock, overlays (sonic line, iso-contours,
+  streamlines, vectors, mesh), point probes and line profiles, fit domain, nozzle or
+  plume, presentation mode, fullscreen.
+- *Playback*: every run is recorded (half-precision, memory-budgeted) for scrubbing,
+  looping and replay at chosen frame rates.
+- *Results rail*: 2D exit-plane thrust, throat mass flow, Isp and exit Mach against
+  quasi-1D, run status and diagnostics (separation screening, coarse throat, stale
+  results).
+- *Analysis dock*: residual history and convergence, axis, wall and exit-plane
+  profiles against 1D, probe histories, the verification table, mesh cost, boundary
+  conditions and provenance.
+- *Export*: PNG, PNG sequence (zip), MP4/WebM, VTK for ParaView, CSV of all cells,
+  project files, DXF wall contour, and a printable **engineering report** (PDF via
+  the print dialog).
 
-Core relations: isentropic stagnation ratios, the area–Mach relation (inverted
-numerically on both branches), normal-shock jump conditions, choked mass flow
-ṁ = P0·A*/√T0 · √(γ/R) · ((γ+1)/2)^(−(γ+1)/(2(γ−1))), and
-F = ṁ·Ve + (Pe − Pa)·Ae.
+**Studies**: parameter sweeps over altitude (ISA), nozzle pressure ratio, chamber
+pressure, throttle or expansion ratio. Cases solve in parallel workers until thrust
+and mass flow plateau; results appear as a live small-multiple gallery on a shared
+colour range, thrust and Isp charts against quasi-1D, a table, CSV, and a contact
+sheet PNG. OPEN loads any case back into the Studio. Cases that hit the iteration
+cap before settling are flagged.
 
-**Static fire** (`src/physics/transient.ts`): quasi-steady chamber filling/blowdown —
-(V_c/R·Tc)·dPc/dt = ṁ_in − ṁ_out, with V_c integrated from your drawn contour, a
-smoothstep feed-valve ramp, geometry-referenced choking, and quasi-static balance in
-the (stiff, microsecond-scale) unchoked phase. Each animation frame renders the steady
-solver at Pc(t), so the startup naturally walks unchoked → shock-in-nozzle (watch the
-red shock marker sweep downstream) → overexpanded steady state.
+**Quasi-1D**: the original design page. Drag spline control points, see 1D
+telemetry update instantly, and run an animated static-fire sequence.
 
-**Plume** (`src/physics/plume.ts`): stylized but physics-grounded — shock-cell
-wavelength from the Prandtl scaling λ ∝ D_e·√(Me²−1), overexpanded jets neck first /
-underexpanded jets barrel first, Mach-disk brightness ∝ |log(Pe/Pa)| decaying
-downstream, and no diamonds in hard vacuum (nothing to reflect the expansion).
+**Synthesis** (`/generate`): mission-driven search over contour families and
+chamber pressures, ranked by objective; any candidate opens in the Studio or
+Quasi-1D.
 
-**Flowfield view** (`src/physics2d/`): real CFD — a finite-volume **axisymmetric
-compressible Euler** solver (MUSCL/minmod + Rusanov, Heun RK2, CFL-limited) running
-in a Web Worker, rendered per-cell to canvas. The startup blast wave, barrel
-expansion, and shock diamonds emerge from the equations. Reservoir inflow cells hold
-the chamber stagnation state, so mass flow self-selects by choking. The engine is a
-solid body with a flat base at the exit plane, so exhaust cannot wrap back around
-the lip. Validated against the Sod shock-tube exact solution and cross-checked
-against the 1D choked mass flow. Playback is inherently slow motion: real nozzle
-transients last milliseconds.
+One case (`CaseSpec`) drives every workspace and is saved in browser local storage.
 
-**Generate** (`/generate`, `src/physics/synthesis.ts`): mission-driven search —
-every contour family × 40 chamber pressures through the full off-design solver,
-scaled to the target thrust by geometric similarity and ranked by objective
-(efficiency / balanced / compact), best operating point per family. Any candidate
-opens straight into Design or the 2D flowfield.
+## 2D solver
 
-The workbench remembers your nozzle, propellant, and settings between visits
-(browser local storage).
+`src/physics2d/`: conservative finite-volume axisymmetric Euler on a body-fitted
+z–r mesh (per-column radii, so the nozzle wall is an exact grid line; geometric
+conservation exact). HLLC (Davis wave speeds) or Rusanov fluxes, MUSCL with
+minmod / van Leer / MC / superbee, SSP-RK2/3; global time step for transient runs,
+local time stepping for steady runs. Total-pressure reservoir inlet, slip walls,
+symmetry axis, and a characteristic-style far field (supersonic outflow
+extrapolates, subsonic outflow holds ambient, inflow enters at ambient rest). Runs
+in a Web Worker with recycled transfer buffers.
 
-The physics core (`src/physics/`) is pure TypeScript with no React/DOM dependencies,
-verified against NACA 1135 table values and closed-form hand calculations
-(84 tests, including a sea-level acceptance case: LOX/RP-1-class gas at
-Pc = 7 MPa, ε = 16 → F ≈ 21.5 kN, Isp ≈ 283 s, c* ≈ 1773 m/s).
+Verified in tests: Sod shock tube; 2D throat mass flow within ±0.4 % of the 1D choked
+value along the nozzle; exit-plane thrust just below 1D (the divergence loss);
+steady convergence of a nozzle-only domain by more than 2.8 decades; sizing hits its
+targets.
+
+## Quasi-1D model
+
+Steady isentropic flow of a calorically perfect gas with full off-design regime
+handling (no flow, unchoked, shock in nozzle by bisection, over-, ideally and
+under-expanded), Summerfield and Schmucker separation screens, and a quasi-steady
+chamber fill/blowdown for the static-fire animation. Verified against NACA 1135
+values and hand calculations (sea-level acceptance: LOX/RP-1-class gas at
+Pc = 7 MPa, ε = 16 gives F ≈ 21.5 kN, Isp ≈ 283 s, c* ≈ 1773 m/s).
 
 ## Limitations
 
-Preliminary-design fidelity only: performance numbers are quasi-1D; the 2D
-flowfield is inviscid Euler on a uniform grid (~2.5 cells across the throat on
-FAST, ~3.5 on FINE); calorically perfect gas (fixed γ), fixed
-combustion properties (no CEA coupling, presets are representative order-of-magnitude
-values), no boundary layer, no heat transfer, steady state only. Numbers require
-qualified review before any hardware decision.
+Preliminary-design fidelity. The 2D solver is inviscid (no boundary layer, so it
+screens for separation but cannot show it), calorically perfect and frozen (fixed γ,
+no CEA coupling; propellant presets are representative values), with hard vacuum
+represented by 100 Pa ambient. Steady runs with a plume attached stall at 1.5–2
+decades because plume shear layers are genuinely unsteady; the Studies tab uses a
+thrust and mass-flow plateau instead. The WebGPU solver path is not implemented
+yet: everything runs on the CPU. Numbers require qualified review before any
+hardware decision.
