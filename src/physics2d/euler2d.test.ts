@@ -14,7 +14,7 @@ describe('Sod shock tube (exact Riemann validation, gamma=1.4)', () => {
   // scheme must reproduce the classic solution: rarefaction, contact, shock.
   const nx = 400, ny = 4;
   const grid = openGrid(nx, ny, 1 / nx, 0.01);
-  const cfg: SimConfig = { gamma: 1.4, R: 287, P0: 1, T0: 1, Pa: 0.1, Ta: 1 };
+  const cfg: SimConfig = { gamma: 1.4, R: 287, P0: 1, T0: 1, Pa: 0.1, Ta: 1, farField: 'transmissive' };
   const sim = new Sim(grid, cfg);
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {

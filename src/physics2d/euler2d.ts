@@ -1,30 +1,35 @@
 /**
- * Axisymmetric compressible Euler solver (finite volume).
+ * Axisymmetric compressible Euler solver (finite volume), CPU reference path.
  *
- * Conserved state U = [rho, rho·u, rho·v, E] on a uniform z–r grid (u axial,
- * v radial), ideal gas. Cylindrical geometry enters through the standard
- * source-term form S = −(1/r)·[rho·v, rho·u·v, rho·v², v·(E+p)], so fluxes use
- * plain Cartesian face areas. MUSCL (minmod) reconstruction of primitives,
- * Rusanov flux, Heun RK2 in time, CFL-limited global dt, positivity floors.
+ * Conserved state U = [ρ, ρu, ρv, E] (u axial, v radial), ideal gas, on the
+ * column-wise body-fitted mesh in ./mesh. Conservative axisymmetric form:
  *
- * Boundaries: axis mirror at r=0 (v sign flip), stair-step slip walls from the
- * `solid` mask, reservoir cells (`inflow`) held at chamber stagnation state —
- * mass flow is NOT imposed, it self-selects by choking. Far-field edges use
- * zero-gradient extrapolation for outflow and ambient ghost for inflow.
+ *   d(U·V)/dt = −Σ_faces F·n A + (0, 0, p·A_rz, 0)
  *
- * Pure TypeScript + typed arrays; no DOM. The Euler equations need finite
- * back-pressure, so callers should clamp hard vacuum (see MIN_AMBIENT_P).
+ * with exact per-radian volumes V and face areas A = ∫ r ds, so mass, axial
+ * momentum and energy are conserved to round-off and a uniform-pressure field
+ * is preserved exactly. Sloped faces evaluate the flux in face-normal
+ * coordinates; walls are exact slip faces along the contour.
+ *
+ * Scheme: MUSCL reconstruction of primitives (selectable limiter, first-order
+ * fallback when a face state loses positivity), HLLC or Rusanov flux,
+ * SSP-RK2/RK3, global (transient) or local (steady) time stepping.
+ *
+ * Boundaries: axis (zero-area faces), slip walls, reservoir cells (inflow
+ * mask) acting as a total-pressure inlet, far field (supersonic outflow
+ * extrapolates, subsonic outflow holds p = Pa, inflow enters as quiescent
+ * ambient). Pure TypeScript + typed arrays; no DOM.
  */
+import { toMesh, type Grid2D, type Mesh } from './mesh';
+
+export type { Grid2D, Mesh } from './mesh';
 
 export const MIN_AMBIENT_P = 100; // Pa
+export const SOLVER_VERSION = '2.1';
 
-export interface Grid2D {
-  nx: number; ny: number;
-  dz: number; dr: number;
-  z0: number;                 // world z of the left face (for overlays)
-  solid: Uint8Array;          // 1 = wall cell (excluded from the fluid)
-  inflow: Uint8Array;         // 1 = reservoir cell held at stagnation state
-}
+export type FluxScheme = 'hllc' | 'rusanov';
+export type Limiter = 'minmod' | 'vanleer' | 'mc' | 'superbee';
+export type RunMode = 'transient' | 'steady';
 
 export interface SimConfig {
   gamma: number; R: number;
@@ -33,6 +38,13 @@ export interface SimConfig {
   viscous?: boolean;          // operator-split effective-viscosity model
   kinematicViscosity?: number;// effective nu, m^2/s (physical + unresolved mixing)
   prandtl?: number;           // momentum/thermal diffusivity ratio
+  flux?: FluxScheme;          // default 'hllc'
+  order?: 1 | 2;              // default 2
+  limiter?: Limiter;          // default 'vanleer'
+  rk?: 2 | 3;                 // default 2
+  mode?: RunMode;             // default 'transient'
+  startRamp?: number;         // s; reservoir ramps Pa→P0 (transient only); 0 = impulsive
+  farField?: 'pressure' | 'transmissive'; // default 'pressure'
 }
 
 const RHO_FLOOR = 1e-5;
@@ -48,84 +60,169 @@ export function prim2cons(
   E[k] = p / (gamma - 1) + 0.5 * rho * (u * u + v * v);
 }
 
-const minmod = (a: number, b: number): number =>
-  a * b <= 0 ? 0 : (Math.abs(a) < Math.abs(b) ? a : b);
+// Slope limiters on left/right one-sided derivatives.
+export const LIMITERS: Record<Limiter, (a: number, b: number) => number> = {
+  minmod: (a, b) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b),
+  vanleer: (a, b) => (a * b <= 0 ? 0 : (2 * a * b) / (a + b)),
+  mc: (a, b) => {
+    if (a * b <= 0) return 0;
+    const m = Math.min(2 * Math.abs(a), 2 * Math.abs(b), 0.5 * Math.abs(a + b));
+    return a > 0 ? m : -m;
+  },
+  superbee: (a, b) => {
+    if (a * b <= 0) return 0;
+    const aa = Math.abs(a), bb = Math.abs(b);
+    const m = Math.max(Math.min(2 * aa, bb), Math.min(aa, 2 * bb));
+    return a > 0 ? m : -m;
+  },
+};
+
+const smoothstep = (x: number): number => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
 
 export class Sim {
-  readonly grid: Grid2D;
+  readonly grid: Mesh;
   readonly cfg: SimConfig;
   t = 0;
   steps = 0;
+  /** RMS of ∂ρ/∂t over fluid cells at the last step, and its log10 history. */
+  residual = 0;
+  residualRef = 0;
+  readonly residualHistory: number[] = [];
+  residualStride = 1;
 
   // conserved
   rho: Float32Array; mu: Float32Array; mv: Float32Array; E: Float32Array;
   // primitives (scratch, refreshed per stage)
   private pr: Float32Array; private pu: Float32Array;
   private pv: Float32Array; private pp: Float32Array;
-  // minmod slopes per primitive per direction
+  // half-cell reconstruction increments, i (axial) and j (radial) directions
   private szr: Float32Array; private szu: Float32Array; private szv: Float32Array; private szp: Float32Array;
   private srr: Float32Array; private sru: Float32Array; private srv: Float32Array; private srp: Float32Array;
-  // RK stage storage
+  // RK storage
   private r0: Float32Array; private mu0: Float32Array; private mv0: Float32Array; private E0: Float32Array;
+  private r1: Float32Array; private mu1: Float32Array; private mv1: Float32Array; private E1: Float32Array;
   private dR: Float32Array; private dMU: Float32Array; private dMV: Float32Array; private dE: Float32Array;
+  private dtLocal: Float32Array;
 
-  private maxWave = 1;
+  private readonly invVol: Float64Array;
+  private readonly invDz: Float64Array;
+  private readonly invHr: Float64Array;
+  private readonly hzc: Float64Array;   // centre spacing to the next column
+  private readonly fluidCount: number;
+  private readonly lim: (a: number, b: number) => number;
+  private readonly inflowCells: Int32Array;
+  private readonly inflowDonor: Int32Array;
+
   private readonly paEff: number;
   private readonly rhoAmb: number;
+  private readonly F = new Float64Array(4);
+  private readonly ghost = new Float64Array(4);
+  private cflNow = 0.4;
 
-  constructor(grid: Grid2D, cfg: SimConfig) {
-    this.grid = grid;
+  constructor(grid: Grid2D | Mesh, cfg: SimConfig) {
+    this.grid = toMesh(grid);
     this.cfg = cfg;
-    const n = grid.nx * grid.ny;
+    const g = this.grid;
+    const { nx, ny } = g;
+    const n = nx * ny;
     const f = () => new Float32Array(n);
     this.rho = f(); this.mu = f(); this.mv = f(); this.E = f();
     this.pr = f(); this.pu = f(); this.pv = f(); this.pp = f();
     this.szr = f(); this.szu = f(); this.szv = f(); this.szp = f();
     this.srr = f(); this.sru = f(); this.srv = f(); this.srp = f();
     this.r0 = f(); this.mu0 = f(); this.mv0 = f(); this.E0 = f();
+    this.r1 = f(); this.mu1 = f(); this.mv1 = f(); this.E1 = f();
     this.dR = f(); this.dMU = f(); this.dMV = f(); this.dE = f();
+    this.dtLocal = f();
+
+    this.invVol = g.vol.map((v) => (v > 0 ? 1 / v : 0));
+    this.invDz = g.dz.map((d) => 1 / d);
+    this.invHr = g.hr.map((h) => (h > 0 ? 1 / h : 0));
+    this.hzc = new Float64Array(nx);
+    for (let i = 0; i < nx - 1; i++) this.hzc[i] = g.zc[i + 1] - g.zc[i];
+
+    let fluid = 0;
+    for (let k = 0; k < n; k++) if (!g.solid[k] && !g.inflow[k]) fluid++;
+    this.fluidCount = Math.max(1, fluid);
+    const cells: number[] = [], donors: number[] = [];
+    for (let j = 0; j < ny; j++) {
+      let donor = -1;
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i;
+        if (!g.solid[k] && !g.inflow[k]) { donor = k; break; }
+      }
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i;
+        if (g.inflow[k]) { cells.push(k); donors.push(donor); }
+      }
+    }
+    this.inflowCells = Int32Array.from(cells);
+    this.inflowDonor = Int32Array.from(donors);
+    this.lim = LIMITERS[cfg.limiter ?? 'vanleer'];
 
     this.paEff = Math.max(cfg.Pa, MIN_AMBIENT_P);
     this.rhoAmb = this.paEff / (cfg.R * cfg.Ta);
-
     for (let k = 0; k < n; k++) {
       prim2cons(this.rhoAmb, 0, 0, this.paEff, cfg.gamma, this.rho, this.mu, this.mv, this.E, k);
     }
     this.imposeInflow();
   }
 
+  /** Ambient pressure actually used (vacuum is clamped to MIN_AMBIENT_P). */
+  get ambientPressure(): number { return this.paEff; }
+
+  /** Reservoir stagnation pressure now, including the start ramp. */
+  inflowPressure(): number {
+    const { P0, startRamp, mode } = this.cfg;
+    if (mode === 'steady' || !startRamp || startRamp <= 0) return P0;
+    return this.paEff + (P0 - this.paEff) * smoothstep(this.t / startRamp);
+  }
+
+  /**
+   * Total-pressure inlet: reservoir cells carry the axial velocity of the first
+   * interior cell in their row, with static T and p from (P0, T0) along an
+   * isentrope. Holding them at rest instead would make the outflow pass through
+   * an unsteady rarefaction that loses stagnation pressure (≈10 % here).
+   */
   private imposeInflow(): void {
-    const { inflow } = this.grid;
-    const { P0, T0, R, gamma } = this.cfg;
-    const rho0 = P0 / (R * T0);
-    for (let k = 0; k < inflow.length; k++) {
-      if (inflow[k]) prim2cons(rho0, 5, 0, P0, gamma, this.rho, this.mu, this.mv, this.E, k);
+    const { T0, R, gamma } = this.cfg;
+    const p0 = Math.max(this.inflowPressure(), this.paEff);
+    const cp = (gamma * R) / (gamma - 1);
+    const uMax = 0.9 * Math.sqrt((2 * gamma * R * T0) / (gamma + 1)); // M < ~0.9
+    const ex = gamma / (gamma - 1);
+    for (let n = 0; n < this.inflowCells.length; n++) {
+      const k = this.inflowCells[n], d = this.inflowDonor[n];
+      let u = d >= 0 ? this.mu[d] / Math.max(this.rho[d], RHO_FLOOR) : 0;
+      if (!(u > 0)) u = 0;
+      if (u > uMax) u = uMax;
+      const T = T0 - (u * u) / (2 * cp);
+      const p = p0 * Math.pow(T / T0, ex);
+      prim2cons(p / (R * T), u, 0, p, gamma, this.rho, this.mu, this.mv, this.E, k);
     }
   }
 
   /**
-   * Navier-Stokes-lite correction. Diffuses axial/radial velocity and static
-   * temperature on the axisymmetric R-Z mesh, with no-slip velocity and
-   * adiabatic temperature at solid cells. This intentionally omits the full
-   * compressible stress tensor and reacting transport; it is an inexpensive
-   * sub-grid model for laptop visualization, not a high-fidelity CFD closure.
+   * Navier–Stokes-lite correction: diffuses velocity and static temperature
+   * with no-slip velocity and adiabatic temperature at solid cells. An
+   * inexpensive sub-grid model for visualization, not a full stress tensor.
    */
-  private applyViscousLite(dt: number): void {
+  private applyViscousLite(dtGlobal: number): void {
     if (!this.cfg.viscous) return;
     const nu = Math.max(0, this.cfg.kinematicViscosity ?? 1.5e-3);
     if (nu === 0) return;
 
     this.toPrim();
-    const { nx, ny, dz, dr, solid, inflow } = this.grid;
+    const { nx, ny, solid, inflow, rc, hr, dz } = this.grid;
     const { gamma, R } = this.cfg;
-    const invDz2 = 1 / (dz * dz), invDr2 = 1 / (dr * dr);
     const prandtl = Math.max(0.2, this.cfg.prandtl ?? 0.72);
     const alpha = nu / prandtl;
-    const stableDt = 0.22 / (Math.max(nu, alpha) * (invDz2 + invDr2));
-    const h = Math.min(dt, stableDt);
     const cv = R / (gamma - 1);
+    const steady = this.cfg.mode === 'steady';
 
-    // dR is free after the RK stage; use it as a static-temperature scratch.
+    // dR is free after the RK stages; use it as a static-temperature scratch.
     for (let k = 0; k < nx * ny; k++) {
       this.dR[k] = this.pp[k] / (Math.max(this.pr[k], RHO_FLOOR) * R);
       this.dMU[k] = this.mu[k];
@@ -134,10 +231,16 @@ export class Sim {
     }
 
     for (let j = 0; j < ny; j++) {
-      const radius = (j + 0.5) * dr;
       for (let i = 0; i < nx; i++) {
         const k = j * nx + i;
         if (solid[k] || inflow[k]) continue;
+        const radius = rc[k];
+        const hL = i > 0 ? this.hzc[i - 1] : dz[i];
+        const hR = i < nx - 1 ? this.hzc[i] : dz[i];
+        const hB = j > 0 ? radius - rc[k - nx] : 2 * radius;
+        const hT = j < ny - 1 ? rc[k + nx] - radius : hr[k];
+        const stable = 0.22 / (Math.max(nu, alpha) * (1 / (hL * hR) + 1 / (hB * hT)));
+        const h = Math.min(steady ? this.cflNow * this.dtLocal[k] : dtGlobal, stable);
 
         const u = this.pu[k], v = this.pv[k], temp = this.dR[k];
         const left = i > 0 ? k - 1 : -1;
@@ -158,13 +261,15 @@ export class Sim {
         const tB = below >= 0 && !solid[below] ? this.dR[below] : temp;
         const tT = above >= 0 && !solid[above] ? this.dR[above] : temp;
 
-        const axisU = (uT - uB) / (2 * radius * dr);
-        const axisV = (vT - vB) / (2 * radius * dr) - v / (radius * radius);
-        const axisT = (tT - tB) / (2 * radius * dr);
-        const lapU = (uL - 2 * u + uR) * invDz2 + (uB - 2 * u + uT) * invDr2 + axisU;
-        const lapV = (vL - 2 * v + vR) * invDz2 + (vB - 2 * v + vT) * invDr2 + axisV;
-        const lapT = (tL - 2 * temp + tR) * invDz2
-          + (tB - 2 * temp + tT) * invDr2 + axisT;
+        const d2z = (a: number, c: number, b: number) =>
+          (2 / (hL + hR)) * ((b - c) / hR - (c - a) / hL);
+        const d2r = (a: number, c: number, b: number) =>
+          (2 / (hB + hT)) * ((b - c) / hT - (c - a) / hB);
+        const d1r = (a: number, b: number) => (b - a) / (hB + hT);
+
+        const lapU = d2z(uL, u, uR) + d2r(uB, u, uT) + d1r(uB, uT) / radius;
+        const lapV = d2z(vL, v, vR) + d2r(vB, v, vT) + d1r(vB, vT) / radius - v / (radius * radius);
+        const lapT = d2z(tL, temp, tR) + d2r(tB, temp, tT) + d1r(tB, tT) / radius;
 
         const rho = this.pr[k];
         const nextU = u + h * nu * lapU;
@@ -181,225 +286,324 @@ export class Sim {
     this.E.set(this.dE);
   }
 
-  /** cons -> prim with positivity floors; tracks max wave speed for the CFL dt. */
-  private toPrim(): void {
+  /**
+   * cons → prim with positivity floors. Stores each cell's CFL-stable step
+   * (without the CFL factor) in dtLocal and returns the global minimum.
+   */
+  private toPrim(): number {
     const { gamma } = this.cfg;
-    const n = this.grid.nx * this.grid.ny;
-    let wmax = 1;
-    for (let k = 0; k < n; k++) {
-      let rho = this.rho[k];
-      if (!(rho > RHO_FLOOR)) rho = RHO_FLOOR;
-      const u = this.mu[k] / rho, v = this.mv[k] / rho;
-      const ke = 0.5 * rho * (u * u + v * v);
-      let p = (gamma - 1) * (this.E[k] - ke);
-      if (!(p > P_FLOOR)) { p = P_FLOOR; this.E[k] = p / (gamma - 1) + ke; }
-      this.rho[k] = rho;
-      this.pr[k] = rho; this.pu[k] = u; this.pv[k] = v; this.pp[k] = p;
-      const w = Math.sqrt(u * u + v * v) + Math.sqrt(gamma * p / rho);
-      if (w > wmax) wmax = w;
+    const { nx, ny, solid } = this.grid;
+    let dtMin = Infinity;
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i;
+        let rho = this.rho[k];
+        if (!(rho > RHO_FLOOR)) rho = RHO_FLOOR;
+        const u = this.mu[k] / rho, v = this.mv[k] / rho;
+        const ke = 0.5 * rho * (u * u + v * v);
+        let p = (gamma - 1) * (this.E[k] - ke);
+        if (!(p > P_FLOOR)) { p = P_FLOOR; this.E[k] = p / (gamma - 1) + ke; }
+        this.rho[k] = rho;
+        this.pr[k] = rho; this.pu[k] = u; this.pv[k] = v; this.pp[k] = p;
+        if (solid[k]) continue;
+        const c = Math.sqrt((gamma * p) / rho);
+        const dt = 1 / ((Math.abs(u) + c) * this.invDz[i] + (Math.abs(v) + c) * this.invHr[k]);
+        this.dtLocal[k] = dt;
+        if (dt < dtMin) dtMin = dt;
+      }
     }
-    this.maxWave = wmax;
+    return dtMin;
   }
 
-  /** Minmod slopes; zero next to solids/edges (locally first-order, robust). */
+  /** Limited half-cell increments in index directions; zero next to solids/edges. */
   private slopes(): void {
-    const { nx, ny, solid } = this.grid;
-    const sl = (
-      arr: Float32Array, out: Float32Array, k: number, km: number, kp: number,
-      okm: boolean, okp: boolean,
-    ) => {
-      out[k] = okm && okp ? minmod(arr[k] - arr[km], arr[kp] - arr[k]) : 0;
-    };
+    const { nx, ny, solid, rc, dz, hr } = this.grid;
+    if ((this.cfg.order ?? 2) === 1) {
+      this.szr.fill(0); this.szu.fill(0); this.szv.fill(0); this.szp.fill(0);
+      this.srr.fill(0); this.sru.fill(0); this.srv.fill(0); this.srp.fill(0);
+      return;
+    }
+    const lim = this.lim;
+    const pr = this.pr, pu = this.pu, pv = this.pv, pp = this.pp;
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
         const k = j * nx + i;
         if (solid[k]) continue;
         const zm = i > 0 && !solid[k - 1], zp = i < nx - 1 && !solid[k + 1];
-        sl(this.pr, this.szr, k, k - 1, k + 1, zm, zp);
-        sl(this.pu, this.szu, k, k - 1, k + 1, zm, zp);
-        sl(this.pv, this.szv, k, k - 1, k + 1, zm, zp);
-        sl(this.pp, this.szp, k, k - 1, k + 1, zm, zp);
+        if (zm && zp) {
+          const a = 1 / this.hzc[i - 1], b = 1 / this.hzc[i], half = 0.5 * dz[i];
+          this.szr[k] = half * lim((pr[k] - pr[k - 1]) * a, (pr[k + 1] - pr[k]) * b);
+          this.szu[k] = half * lim((pu[k] - pu[k - 1]) * a, (pu[k + 1] - pu[k]) * b);
+          this.szv[k] = half * lim((pv[k] - pv[k - 1]) * a, (pv[k + 1] - pv[k]) * b);
+          this.szp[k] = half * lim((pp[k] - pp[k - 1]) * a, (pp[k + 1] - pp[k]) * b);
+        } else {
+          this.szr[k] = 0; this.szu[k] = 0; this.szv[k] = 0; this.szp[k] = 0;
+        }
         const rm = j > 0 && !solid[k - nx], rp = j < ny - 1 && !solid[k + nx];
-        sl(this.pr, this.srr, k, k - nx, k + nx, rm, rp);
-        sl(this.pu, this.sru, k, k - nx, k + nx, rm, rp);
-        sl(this.pv, this.srv, k, k - nx, k + nx, rm, rp);
-        sl(this.pp, this.srp, k, k - nx, k + nx, rm, rp);
+        if (rm && rp) {
+          const a = 1 / (rc[k] - rc[k - nx]), b = 1 / (rc[k + nx] - rc[k]), half = 0.5 * hr[k];
+          this.srr[k] = half * lim((pr[k] - pr[k - nx]) * a, (pr[k + nx] - pr[k]) * b);
+          this.sru[k] = half * lim((pu[k] - pu[k - nx]) * a, (pu[k + nx] - pu[k]) * b);
+          this.srv[k] = half * lim((pv[k] - pv[k - nx]) * a, (pv[k + nx] - pv[k]) * b);
+          this.srp[k] = half * lim((pp[k] - pp[k - nx]) * a, (pp[k + nx] - pp[k]) * b);
+        } else {
+          this.srr[k] = 0; this.sru[k] = 0; this.srv[k] = 0; this.srp[k] = 0;
+        }
       }
     }
   }
 
-  /** Accumulate −∇·F + S into dR/dMU/dMV/dE (per unit volume). */
+  /**
+   * Numerical flux through a face, in face coordinates (normal velocity n,
+   * tangential t). Writes [mass, normal momentum, tangential momentum, energy].
+   */
+  private flux(
+    rL: number, nL: number, tL: number, pL: number,
+    rR: number, nR: number, tR: number, pR: number,
+  ): void {
+    const g = this.cfg.gamma, g1 = g - 1;
+    const F = this.F;
+    const EL = pL / g1 + 0.5 * rL * (nL * nL + tL * tL);
+    const ER = pR / g1 + 0.5 * rR * (nR * nR + tR * tR);
+    const cL = Math.sqrt((g * pL) / rL), cR = Math.sqrt((g * pR) / rR);
+
+    if (this.cfg.flux === 'rusanov') {
+      const s = Math.max(Math.abs(nL) + cL, Math.abs(nR) + cR);
+      F[0] = 0.5 * (rL * nL + rR * nR) - 0.5 * s * (rR - rL);
+      F[1] = 0.5 * (rL * nL * nL + pL + rR * nR * nR + pR) - 0.5 * s * (rR * nR - rL * nL);
+      F[2] = 0.5 * (rL * nL * tL + rR * nR * tR) - 0.5 * s * (rR * tR - rL * tL);
+      F[3] = 0.5 * (nL * (EL + pL) + nR * (ER + pR)) - 0.5 * s * (ER - EL);
+      return;
+    }
+
+    // HLLC (Toro) with Davis wave-speed estimates.
+    const SL = Math.min(nL - cL, nR - cR);
+    const SR = Math.max(nL + cL, nR + cR);
+    if (SL >= 0) {
+      F[0] = rL * nL; F[1] = rL * nL * nL + pL; F[2] = rL * nL * tL; F[3] = nL * (EL + pL);
+      return;
+    }
+    if (SR <= 0) {
+      F[0] = rR * nR; F[1] = rR * nR * nR + pR; F[2] = rR * nR * tR; F[3] = nR * (ER + pR);
+      return;
+    }
+    const mL = rL * (SL - nL), mR = rR * (SR - nR);
+    const SM = (pR - pL + nL * mL - nR * mR) / (mL - mR);
+    if (SM >= 0) {
+      const c = mL / (SL - SM);
+      F[0] = rL * nL + SL * (c - rL);
+      F[1] = rL * nL * nL + pL + SL * (c * SM - rL * nL);
+      F[2] = rL * nL * tL + SL * (c * tL - rL * tL);
+      F[3] = nL * (EL + pL) + SL * (c * (EL / rL + (SM - nL) * (SM + pL / mL)) - EL);
+    } else {
+      const c = mR / (SR - SM);
+      F[0] = rR * nR + SR * (c - rR);
+      F[1] = rR * nR * nR + pR + SR * (c * SM - rR * nR);
+      F[2] = rR * nR * tR + SR * (c * tR - rR * tR);
+      F[3] = nR * (ER + pR) + SR * (c * (ER / rR + (SM - nR) * (SM + pR / mR)) - ER);
+    }
+  }
+
+  /** Far-field ghost for an interior state with outward-normal velocity un. */
+  private farGhost(r: number, un: number, ut: number, p: number): Float64Array {
+    const out = this.ghost;
+    if (this.cfg.farField === 'transmissive') {
+      out[0] = r; out[1] = un; out[2] = ut; out[3] = p;
+      return out;
+    }
+    if (un >= -1) {
+      const c = Math.sqrt((this.cfg.gamma * p) / r);
+      out[0] = r; out[1] = un; out[2] = ut;
+      out[3] = un >= c ? p : this.paEff; // supersonic: extrapolate; subsonic: p = Pa
+    } else {
+      out[0] = this.rhoAmb; out[1] = 0; out[2] = 0; out[3] = this.paEff;
+    }
+    return out;
+  }
+
+  /** Accumulate the conservative residual into dR/dMU/dMV/dE (per unit volume). */
   private rhs(): void {
-    const { nx, ny, dz, dr, solid } = this.grid;
-    const { gamma } = this.cfg;
-    const g1 = gamma - 1;
+    const g = this.grid;
+    const { nx, ny, solid, inflow, axA, rdA, rdNz, rdNr, area } = g;
     this.dR.fill(0); this.dMU.fill(0); this.dMV.fill(0); this.dE.fill(0);
+    const F = this.F;
+    const pr = this.pr, pu = this.pu, pv = this.pv, pp = this.pp;
+    const dR = this.dR, dMU = this.dMU, dMV = this.dMV, dE = this.dE;
 
-    // Rusanov flux for a face with left/right primitive states.
-    // dir=0: z-face (normal velocity u); dir=1: r-face (normal velocity v).
-    const flux = (
-      rL: number, uL: number, vL: number, pL: number,
-      rR: number, uR: number, vR: number, pR: number,
-      dir: 0 | 1, out: Float64Array,
-    ) => {
-      const qL = dir === 0 ? uL : vL, qR = dir === 0 ? uR : vR;
-      const EL = pL / g1 + 0.5 * rL * (uL * uL + vL * vL);
-      const ER = pR / g1 + 0.5 * rR * (uR * uR + vR * vR);
-      const s = Math.max(
-        Math.abs(qL) + Math.sqrt(gamma * pL / rL),
-        Math.abs(qR) + Math.sqrt(gamma * pR / rR),
-      );
-      // physical fluxes
-      const f0L = rL * qL, f0R = rR * qR;
-      let f1L, f1R, f2L, f2R;
-      if (dir === 0) {
-        f1L = rL * uL * uL + pL; f1R = rR * uR * uR + pR;
-        f2L = rL * uL * vL;      f2R = rR * uR * vR;
-      } else {
-        f1L = rL * uL * vL;      f1R = rR * uR * vR;
-        f2L = rL * vL * vL + pL; f2R = rR * vR * vR + pR;
-      }
-      const f3L = qL * (EL + pL), f3R = qR * (ER + pR);
-      out[0] = 0.5 * (f0L + f0R) - 0.5 * s * (rR - rL);
-      out[1] = 0.5 * (f1L + f1R) - 0.5 * s * (rR * uR - rL * uL);
-      out[2] = 0.5 * (f2L + f2R) - 0.5 * s * (rR * vR - rL * vL);
-      out[3] = 0.5 * (f3L + f3R) - 0.5 * s * (ER - EL);
-    };
-    const F = new Float64Array(4);
-
-    // --- z-direction faces ---------------------------------------------------
+    // --- axial faces (normal +z): face (i, j) between columns i−1 and i -------
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i <= nx; i++) {
         const kL = j * nx + (i - 1), kR = j * nx + i;
         const hasL = i > 0 && !solid[kL], hasR = i < nx && !solid[kR];
         if (!hasL && !hasR) continue;
-        let rL, uL, vL, pL, rR, uR, vR, pR;
+        const A = axA[j * (nx + 1) + i];
+        if (A <= 0) continue;
+        let rL: number, uL: number, vL: number, pL: number;
+        let rR: number, uR: number, vR: number, pR: number;
         if (hasL && hasR) {
-          rL = this.pr[kL] + 0.5 * this.szr[kL]; uL = this.pu[kL] + 0.5 * this.szu[kL];
-          vL = this.pv[kL] + 0.5 * this.szv[kL]; pL = this.pp[kL] + 0.5 * this.szp[kL];
-          rR = this.pr[kR] - 0.5 * this.szr[kR]; uR = this.pu[kR] - 0.5 * this.szu[kR];
-          vR = this.pv[kR] - 0.5 * this.szv[kR]; pR = this.pp[kR] - 0.5 * this.szp[kR];
-        } else if (hasR) {
-          // left neighbor is solid or the domain edge
-          rR = this.pr[kR]; uR = this.pu[kR]; vR = this.pv[kR]; pR = this.pp[kR];
-          if (i === 0) {
-            if (this.grid.inflow[kR] || uR <= 1) {
-              rL = rR; uL = uR; vL = vR; pL = pR; // reservoir or upstream outflow
-            } else {
-              rL = this.rhoAmb; uL = 0; vL = 0; pL = this.paEff; // ambient enters
-            }
-          } else if (solid[kL]) {             // slip wall: mirror, flip normal velocity
-            rL = rR; uL = -uR; vL = vR; pL = pR;
-          } else { rL = rR; uL = uR; vL = vR; pL = pR; }
-        } else {
-          rL = this.pr[kL]; uL = this.pu[kL]; vL = this.pv[kL]; pL = this.pp[kL];
-          if (i === nx) {                      // right domain edge
-            if (uL >= -1) { rR = rL; uR = uL; vR = vL; pR = pL; }        // outflow
-            else { rR = this.rhoAmb; uR = 0; vR = 0; pR = this.paEff; } // ambient in
-          } else {                             // solid to the right: slip wall
-            rR = rL; uR = -uL; vR = vL; pR = pL;
+          rL = pr[kL] + this.szr[kL]; uL = pu[kL] + this.szu[kL];
+          vL = pv[kL] + this.szv[kL]; pL = pp[kL] + this.szp[kL];
+          rR = pr[kR] - this.szr[kR]; uR = pu[kR] - this.szu[kR];
+          vR = pv[kR] - this.szv[kR]; pR = pp[kR] - this.szp[kR];
+          if (!(rL > RHO_FLOOR && pL > P_FLOOR && rR > RHO_FLOOR && pR > P_FLOOR)) {
+            rL = pr[kL]; uL = pu[kL]; vL = pv[kL]; pL = pp[kL];
+            rR = pr[kR]; uR = pu[kR]; vR = pv[kR]; pR = pp[kR];
           }
+        } else if (hasR) {
+          rR = pr[kR]; uR = pu[kR]; vR = pv[kR]; pR = pp[kR];
+          if (i === 0) {
+            if (inflow[kR]) { rL = rR; uL = uR; vL = vR; pL = pR; }
+            else {
+              const gh = this.farGhost(rR, -uR, vR, pR);
+              rL = gh[0]; uL = -gh[1]; vL = gh[2]; pL = gh[3];
+            }
+          } else { rL = rR; uL = -uR; vL = vR; pL = pR; } // wall (base face)
+        } else {
+          rL = pr[kL]; uL = pu[kL]; vL = pv[kL]; pL = pp[kL];
+          if (i === nx) {
+            const gh = this.farGhost(rL, uL, vL, pL);
+            rR = gh[0]; uR = gh[1]; vR = gh[2]; pR = gh[3];
+          } else { rR = rL; uR = -uL; vR = vL; pR = pL; } // wall
         }
-        if (rL < RHO_FLOOR) rL = RHO_FLOOR; if (rR < RHO_FLOOR) rR = RHO_FLOOR;
-        if (pL < P_FLOOR) pL = P_FLOOR; if (pR < P_FLOOR) pR = P_FLOOR;
-        flux(rL, uL, vL, pL, rR, uR, vR, pR, 0, F);
-        if (hasL) {
-          this.dR[kL] -= F[0] / dz; this.dMU[kL] -= F[1] / dz;
-          this.dMV[kL] -= F[2] / dz; this.dE[kL] -= F[3] / dz;
-        }
-        if (hasR) {
-          this.dR[kR] += F[0] / dz; this.dMU[kR] += F[1] / dz;
-          this.dMV[kR] += F[2] / dz; this.dE[kR] += F[3] / dz;
-        }
+        this.flux(rL, uL, vL, pL, rR, uR, vR, pR);
+        const m = F[0] * A, fz = F[1] * A, fr = F[2] * A, e = F[3] * A;
+        if (hasL) { dR[kL] -= m; dMU[kL] -= fz; dMV[kL] -= fr; dE[kL] -= e; }
+        if (hasR) { dR[kR] += m; dMU[kR] += fz; dMV[kR] += fr; dE[kR] += e; }
       }
     }
 
-    // --- r-direction faces ---------------------------------------------------
-    for (let j = 0; j <= ny; j++) {
+    // --- radial faces: face (i, j) below row j, normal toward +j --------------
+    for (let j = 1; j <= ny; j++) {           // j = 0 is the axis: zero area
       for (let i = 0; i < nx; i++) {
         const kB = (j - 1) * nx + i, kT = j * nx + i;
-        const hasB = j > 0 && !solid[kB], hasT = j < ny && !solid[kT];
+        const hasB = !solid[kB], hasT = j < ny && !solid[kT];
         if (!hasB && !hasT) continue;
-        let rL, uL, vL, pL, rR, uR, vR, pR; // L = below face, R = above face
+        const f = j * nx + i;
+        const A = rdA[f];
+        if (A <= 0) continue;
+        const nz = rdNz[f], nr = rdNr[f];
+        let rB: number, nB: number, tB: number, pB: number;
+        let rT: number, nT: number, tT: number, pT: number;
         if (hasB && hasT) {
-          rL = this.pr[kB] + 0.5 * this.srr[kB]; uL = this.pu[kB] + 0.5 * this.sru[kB];
-          vL = this.pv[kB] + 0.5 * this.srv[kB]; pL = this.pp[kB] + 0.5 * this.srp[kB];
-          rR = this.pr[kT] - 0.5 * this.srr[kT]; uR = this.pu[kT] - 0.5 * this.sru[kT];
-          vR = this.pv[kT] - 0.5 * this.srv[kT]; pR = this.pp[kT] - 0.5 * this.srp[kT];
-        } else if (hasT) {
-          rR = this.pr[kT]; uR = this.pu[kT]; vR = this.pv[kT]; pR = this.pp[kT];
-          // axis (j=0): mirror with v flipped — same form as a slip wall
-          rL = rR; uL = uR; vL = -vR; pL = pR;
-        } else {
-          rL = this.pr[kB]; uL = this.pu[kB]; vL = this.pv[kB]; pL = this.pp[kB];
-          if (j === ny) {                      // top domain edge
-            if (vL >= -1) { rR = rL; uR = uL; vR = vL; pR = pL; }
-            else { rR = this.rhoAmb; uR = 0; vR = 0; pR = this.paEff; }
-          } else {
-            rR = rL; uR = uL; vR = -vL; pR = pL;
+          rB = pr[kB] + this.srr[kB]; pB = pp[kB] + this.srp[kB];
+          let u = pu[kB] + this.sru[kB], v = pv[kB] + this.srv[kB];
+          nB = u * nz + v * nr; tB = -u * nr + v * nz;
+          rT = pr[kT] - this.srr[kT]; pT = pp[kT] - this.srp[kT];
+          u = pu[kT] - this.sru[kT]; v = pv[kT] - this.srv[kT];
+          nT = u * nz + v * nr; tT = -u * nr + v * nz;
+          if (!(rB > RHO_FLOOR && pB > P_FLOOR && rT > RHO_FLOOR && pT > P_FLOOR)) {
+            rB = pr[kB]; pB = pp[kB];
+            nB = pu[kB] * nz + pv[kB] * nr; tB = -pu[kB] * nr + pv[kB] * nz;
+            rT = pr[kT]; pT = pp[kT];
+            nT = pu[kT] * nz + pv[kT] * nr; tT = -pu[kT] * nr + pv[kT] * nz;
           }
+        } else if (hasT) {
+          rT = pr[kT]; pT = pp[kT];
+          nT = pu[kT] * nz + pv[kT] * nr; tT = -pu[kT] * nr + pv[kT] * nz;
+          rB = rT; nB = -nT; tB = tT; pB = pT;     // wall below: slip
+        } else {
+          rB = pr[kB]; pB = pp[kB];
+          nB = pu[kB] * nz + pv[kB] * nr; tB = -pu[kB] * nr + pv[kB] * nz;
+          if (j === ny) {
+            const gh = this.farGhost(rB, nB, tB, pB);
+            rT = gh[0]; nT = gh[1]; tT = gh[2]; pT = gh[3];
+          } else { rT = rB; nT = -nB; tT = tB; pT = pB; } // wall above: slip
         }
-        if (rL < RHO_FLOOR) rL = RHO_FLOOR; if (rR < RHO_FLOOR) rR = RHO_FLOOR;
-        if (pL < P_FLOOR) pL = P_FLOOR; if (pR < P_FLOOR) pR = P_FLOOR;
-        flux(rL, uL, vL, pL, rR, uR, vR, pR, 1, F);
-        if (hasB) {
-          this.dR[kB] -= F[0] / dr; this.dMU[kB] -= F[1] / dr;
-          this.dMV[kB] -= F[2] / dr; this.dE[kB] -= F[3] / dr;
-        }
-        if (hasT) {
-          this.dR[kT] += F[0] / dr; this.dMU[kT] += F[1] / dr;
-          this.dMV[kT] += F[2] / dr; this.dE[kT] += F[3] / dr;
-        }
+        this.flux(rB, nB, tB, pB, rT, nT, tT, pT);
+        const m = F[0] * A, e = F[3] * A;
+        const fz = (F[1] * nz - F[2] * nr) * A, fr = (F[1] * nr + F[2] * nz) * A;
+        if (hasB) { dR[kB] -= m; dMU[kB] -= fz; dMV[kB] -= fr; dE[kB] -= e; }
+        if (hasT) { dR[kT] += m; dMU[kT] += fz; dMV[kT] += fr; dE[kT] += e; }
       }
     }
 
-    // --- axisymmetric geometric source S = −(1/r)[ρv, ρuv, ρv², v(E+p)] ------
-    for (let j = 0; j < ny; j++) {
-      const rc = (j + 0.5) * dr;
-      for (let i = 0; i < nx; i++) {
-        const k = j * nx + i;
-        if (solid[k]) continue;
-        const rho = this.pr[k], u = this.pu[k], v = this.pv[k], p = this.pp[k];
-        const Ek = p / g1 + 0.5 * rho * (u * u + v * v);
-        const inv = 1 / rc;
-        this.dR[k] -= rho * v * inv;
-        this.dMU[k] -= rho * u * v * inv;
-        this.dMV[k] -= rho * v * v * inv;
-        this.dE[k] -= v * (Ek + p) * inv;
+    // --- hoop pressure source and volume scaling -----------------------------
+    const invVol = this.invVol;
+    for (let k = 0; k < nx * ny; k++) {
+      if (solid[k]) continue;
+      const iv = invVol[k];
+      dR[k] *= iv; dMU[k] *= iv; dE[k] *= iv;
+      dMV[k] = (dMV[k] + pp[k] * area[k]) * iv;
+    }
+  }
+
+  private recordResidual(): void {
+    const { solid, inflow } = this.grid;
+    let sum = 0;
+    for (let k = 0; k < this.dR.length; k++) {
+      if (solid[k] || inflow[k]) continue;
+      const d = this.dR[k];
+      sum += d * d;
+    }
+    const rms = Math.sqrt(sum / this.fluidCount);
+    this.residual = rms;
+    if (this.steps < 50) this.residualRef = Math.max(this.residualRef, rms);
+    if (this.steps % this.residualStride === 0) {
+      const ref = this.residualRef || rms || 1;
+      this.residualHistory.push(Math.log10(Math.max(rms / ref, 1e-16)));
+      if (this.residualHistory.length > 4096) {
+        for (let i = 0; i < 2048; i++) this.residualHistory[i] = this.residualHistory[2 * i];
+        this.residualHistory.length = 2048;
+        this.residualStride *= 2;
       }
     }
   }
 
-  /** Advance n steps. Returns the last dt. */
+  /** Normalized residual (1 = early-run peak). */
+  get residualNormalized(): number {
+    return this.residualRef > 0 ? this.residual / this.residualRef : 1;
+  }
+
+  /** U ← a·U0 + b·(U_in + dt·L), with per-cell dt in steady mode. */
+  private combine(
+    a: number, b: number, dtGlobal: number, local: boolean,
+    inR: Float32Array, inMU: Float32Array, inMV: Float32Array, inE: Float32Array,
+  ): void {
+    const n = this.rho.length;
+    const cfl = this.cflNow;
+    for (let k = 0; k < n; k++) {
+      const dt = local ? cfl * this.dtLocal[k] : dtGlobal;
+      this.rho[k] = a * this.r0[k] + b * (inR[k] + dt * this.dR[k]);
+      this.mu[k] = a * this.mu0[k] + b * (inMU[k] + dt * this.dMU[k]);
+      this.mv[k] = a * this.mv0[k] + b * (inMV[k] + dt * this.dMV[k]);
+      this.E[k] = a * this.E0[k] + b * (inE[k] + dt * this.dE[k]);
+    }
+  }
+
+  /** Advance n steps. Returns the last (global) dt. */
   step(n: number, cfl = 0.4): number {
-    const { nx, ny, dz, dr } = this.grid;
-    const cells = nx * ny;
+    const steady = this.cfg.mode === 'steady';
+    const rk = this.cfg.rk ?? 2;
+    this.cflNow = cfl;
     let dt = 0;
     for (let s = 0; s < n; s++) {
-      this.toPrim();
-      dt = (cfl * Math.min(dz, dr)) / this.maxWave;
-
+      dt = cfl * this.toPrim();
       this.r0.set(this.rho); this.mu0.set(this.mu);
       this.mv0.set(this.mv); this.E0.set(this.E);
 
-      // stage 1
+      // stage 1: U1 = U0 + dt L(U0)
       this.slopes();
       this.rhs();
-      for (let k = 0; k < cells; k++) {
-        this.rho[k] += dt * this.dR[k]; this.mu[k] += dt * this.dMU[k];
-        this.mv[k] += dt * this.dMV[k]; this.E[k] += dt * this.dE[k];
-      }
+      this.recordResidual();
+      this.combine(0, 1, dt, steady, this.r0, this.mu0, this.mv0, this.E0);
       this.imposeInflow();
 
-      // stage 2 (Heun average)
       this.toPrim();
       this.slopes();
       this.rhs();
-      for (let k = 0; k < cells; k++) {
-        this.rho[k] = 0.5 * this.r0[k] + 0.5 * (this.rho[k] + dt * this.dR[k]);
-        this.mu[k] = 0.5 * this.mu0[k] + 0.5 * (this.mu[k] + dt * this.dMU[k]);
-        this.mv[k] = 0.5 * this.mv0[k] + 0.5 * (this.mv[k] + dt * this.dMV[k]);
-        this.E[k] = 0.5 * this.E0[k] + 0.5 * (this.E[k] + dt * this.dE[k]);
+      this.r1.set(this.rho); this.mu1.set(this.mu); this.mv1.set(this.mv); this.E1.set(this.E);
+      if (rk === 2) {
+        // U = ½U0 + ½(U1 + dt L(U1))
+        this.combine(0.5, 0.5, dt, steady, this.r1, this.mu1, this.mv1, this.E1);
+      } else {
+        // SSP-RK3 (Shu–Osher)
+        this.combine(0.75, 0.25, dt, steady, this.r1, this.mu1, this.mv1, this.E1);
+        this.imposeInflow();
+        this.toPrim();
+        this.slopes();
+        this.rhs();
+        this.r1.set(this.rho); this.mu1.set(this.mu); this.mv1.set(this.mv); this.E1.set(this.E);
+        this.combine(1 / 3, 2 / 3, dt, steady, this.r1, this.mu1, this.mv1, this.E1);
       }
       this.imposeInflow();
       this.applyViscousLite(dt);
@@ -414,14 +618,14 @@ export class Sim {
   /** Local Mach number field (solid cells report 0). */
   mach(out?: Float32Array): Float32Array {
     const { gamma } = this.cfg;
-    const n = this.grid.nx * this.grid.ny;
+    const n = this.rho.length;
     const m = out ?? new Float32Array(n);
     for (let k = 0; k < n; k++) {
       if (this.grid.solid[k]) { m[k] = 0; continue; }
       const rho = Math.max(this.rho[k], RHO_FLOOR);
       const u = this.mu[k] / rho, v = this.mv[k] / rho;
       const p = Math.max((gamma - 1) * (this.E[k] - 0.5 * rho * (u * u + v * v)), P_FLOOR);
-      m[k] = Math.sqrt((u * u + v * v) / (gamma * p / rho));
+      m[k] = Math.sqrt((u * u + v * v) / ((gamma * p) / rho));
     }
     return m;
   }
@@ -429,7 +633,7 @@ export class Sim {
   /** Static pressure field, Pa. */
   pressure(out?: Float32Array): Float32Array {
     const { gamma } = this.cfg;
-    const n = this.grid.nx * this.grid.ny;
+    const n = this.rho.length;
     const m = out ?? new Float32Array(n);
     for (let k = 0; k < n; k++) {
       const rho = Math.max(this.rho[k], RHO_FLOOR);
@@ -441,23 +645,22 @@ export class Sim {
 
   /** Static temperature field, K. */
   temperature(out?: Float32Array): Float32Array {
-    const n = this.grid.nx * this.grid.ny;
     const m = this.pressure(out);
-    for (let k = 0; k < n; k++) {
+    for (let k = 0; k < m.length; k++) {
       m[k] = m[k] / (this.cfg.R * Math.max(this.rho[k], RHO_FLOOR));
     }
     return m;
   }
 
-  /** Mass flow through grid column i: 2π ∫ ρ·u·r dr over fluid cells, kg/s. */
+  /** Mass flow through cell column i: Σ ρu·(cross-section area), kg/s. */
   massFlowAtColumn(i: number): number {
-    const { nx, ny, dr, solid } = this.grid;
+    const { nx, ny, solid, csArea } = this.grid;
     let sum = 0;
     for (let j = 0; j < ny; j++) {
       const k = j * nx + i;
       if (solid[k]) continue;
-      sum += this.mu[k] * (j + 0.5) * dr * dr;
+      sum += this.mu[k] * csArea[k];
     }
-    return 2 * Math.PI * sum;
+    return sum;
   }
 }
