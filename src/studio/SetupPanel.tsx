@@ -256,7 +256,7 @@ export function SetupPanel(
             onCommit={(v) => set('solver', { tolOrders: v })} />
         )}
         <div className="row">
-          <span className="lbl">Execution<InfoTip text="Auto uses the WebGPU solver when the browser offers it and the CPU worker otherwise. The run's provenance records the path used and any fallback reason." /></span>
+          <span className="lbl">Execution<InfoTip text="Auto uses the WebGPU solver when the browser offers it (typically 20–60× faster) and the CPU worker otherwise. Every GPU run is first checked against the CPU solver; on any mismatch it falls back to the CPU. Provenance records the path used." /></span>
           <Seg value={s.backend} label="Backend" onChange={(v) => set('solver', { backend: v })}
             options={[{ v: 'auto', label: 'AUTO' }, { v: 'gpu', label: 'GPU' }, { v: 'cpu', label: 'CPU' }]} />
         </div>

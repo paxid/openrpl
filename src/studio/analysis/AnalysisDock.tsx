@@ -238,7 +238,7 @@ export function AnalysisDock(
               <tr><td>Domain</td><td className="n">{fmtLen(stats.zLength)} × {fmtLen(stats.rLength)}</td><td>Axial length × radius (half-plane; the view mirrors it).</td></tr>
               <tr><td>Solver memory</td><td className="n">≈ {memMB.toFixed(0)} MB</td><td>{meta?.backend === 'gpu' ? 'GPU buffers' : '~30 floats per cell on the CPU path'}.</td></tr>
               <tr><td>Throughput</td><td className="n">{stepsPerSec > 0 ? `${stepsPerSec.toFixed(0)} steps/s` : '—'}</td><td>{simRate > 0 ? `${(simRate * 1000).toFixed(3)} ms simulated per second of wall time` : 'Run to measure.'}</td></tr>
-              <tr><td>Backend</td><td className="n">{meta?.backend?.toUpperCase() ?? '—'}</td><td>{meta?.fallbackReason ?? (meta?.backend === 'gpu' ? 'WebGPU compute path.' : 'CPU worker path.')}</td></tr>
+              <tr><td>Backend</td><td className="n">{meta?.backend?.toUpperCase() ?? '—'}</td><td>{meta?.fallbackReason ?? (meta?.backend === 'gpu' ? `WebGPU compute path; matched the CPU solver to ${meta.selfCheck !== undefined ? meta.selfCheck.toExponential(1) : '—'} at startup.` : 'CPU worker path.')}</td></tr>
             </tbody>
           </table>
         )}
@@ -265,6 +265,7 @@ export function AnalysisDock(
               <tr><td>Scheme</td><td className="n">{c.solver.flux.toUpperCase()} · {c.solver.order === 2 ? `MUSCL ${c.solver.limiter}` : '1st order'} · SSP-RK{c.solver.rk} · CFL {c.solver.cfl}</td></tr>
               <tr><td>Mode</td><td className="n">{mode === 'steady' ? `Steady (local time stepping, target ${c.solver.tolOrders} decades)` : 'Transient (global time step)'}</td></tr>
               <tr><td>Execution</td><td className="n">{meta?.backend ? `${meta.backend.toUpperCase()}${meta.fallbackReason ? ` — ${meta.fallbackReason}` : ''}` : '—'}</td></tr>
+              {meta?.backend === 'gpu' && meta.selfCheck !== undefined && <tr><td>GPU cross-check</td><td className="n">{meta.selfCheck.toExponential(1)} max scaled difference vs the CPU solver after 20 impulsive-start steps</td></tr>}
               <tr><td>Case hash</td><td className="n">{meta?.caseHash ?? '—'}{stale ? ' (stale)' : ''}</td></tr>
               <tr><td>Run started</td><td className="n">{meta ? meta.startedAt.toLocaleString() : '—'}</td></tr>
               <tr><td>Iterations / simulated time</td><td className="n">{frame ? `${frame.steps.toLocaleString()} / ${(frame.t * 1000).toFixed(4)} ms` : '—'}</td></tr>

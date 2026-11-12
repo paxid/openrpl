@@ -13,6 +13,8 @@ export interface SolverBackend {
   readonly residualHistory: number[];
   readonly residualStride: number;
   readonly ambientPressure: number;
+  /** GPU path: scaled max difference from the CPU reference at startup. */
+  readonly selfCheckError?: number;
   /** Advance for roughly budgetMs of wall time (or at most maxSteps). Returns steps taken. */
   advance(budgetMs: number, cfl: number, maxSteps: number): number | Promise<number>;
   /** Copy the conserved state into the given arrays. */

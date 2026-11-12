@@ -17,6 +17,8 @@ export interface RunMeta {
   settings: RunSettings;
   backend: 'cpu' | 'gpu' | null;
   fallbackReason?: string;
+  /** GPU path: startup agreement with the CPU reference (scaled max difference). */
+  selfCheck?: number;
   ambient: number;
   startedAt: Date;
   status: 'starting' | 'running' | 'paused' | 'done' | 'error';
@@ -123,7 +125,7 @@ export class Runtime {
     switch (ev.type) {
       case 'ready':
         this.meta = {
-          ...this.meta, backend: ev.backend, fallbackReason: ev.fallbackReason, ambient: ev.ambient,
+          ...this.meta, backend: ev.backend, fallbackReason: ev.fallbackReason, selfCheck: ev.selfCheck, ambient: ev.ambient,
           status: this.autoRun ? 'running' : 'paused',
         };
         this.emit('meta');

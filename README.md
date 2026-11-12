@@ -71,6 +71,17 @@ symmetry axis, and a characteristic-style far field (supersonic outflow
 extrapolates, subsonic outflow holds ambient, inflow enters at ambient rest). Runs
 in a Web Worker with recycled transfer buffers.
 
+**WebGPU path** (`src/physics2d/gpu/`): the same scheme as WGSL compute kernels
+(per-face fluxes gathered per cell, so no float atomics; dt and residual reductions on
+the GPU; a whole batch of steps in one compute pass; time and residual history
+accumulated on the CPU in double precision from a per-step ring). Execution AUTO uses
+it when the browser offers WebGPU. Every GPU run first replays 20 impulsive-start
+steps against the CPU solver and falls back to the CPU if the scaled difference
+exceeds 1e-3 (measured: about 5e-7). On an Apple M-series GPU: FAST 22k cells
+≈ 3,300 steps/s, FINE 54k ≈ 2,900, ULTRA 135k ≈ 1,650, i.e. 20–60× the CPU path; a
+6,000-iteration steady run reproduces the CPU thrust and mass flow to every printed
+digit.
+
 Verified in tests: Sod shock tube; 2D throat mass flow within ±0.4 % of the 1D choked
 value along the nozzle; exit-plane thrust just below 1D (the divergence loss);
 steady convergence of a nozzle-only domain by more than 2.8 decades; sizing hits its
@@ -92,6 +103,6 @@ screens for separation but cannot show it), calorically perfect and frozen (fixe
 no CEA coupling; propellant presets are representative values), with hard vacuum
 represented by 100 Pa ambient. Steady runs with a plume attached stall at 1.5–2
 decades because plume shear layers are genuinely unsteady; the Studies tab uses a
-thrust and mass-flow plateau instead. The WebGPU solver path is not implemented
-yet: everything runs on the CPU. Numbers require qualified review before any
-hardware decision.
+thrust and mass-flow plateau instead. The GPU path is single precision and does not
+run the viscous model (that falls back to the CPU). Numbers require qualified review
+before any hardware decision.

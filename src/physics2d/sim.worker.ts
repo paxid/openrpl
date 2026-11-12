@@ -34,7 +34,7 @@ export interface FrameEvent {
 }
 
 export type WorkerEvent =
-  | { type: 'ready'; runId: number; backend: 'cpu' | 'gpu'; fallbackReason?: string; ambient: number }
+  | { type: 'ready'; runId: number; backend: 'cpu' | 'gpu'; fallbackReason?: string; ambient: number; selfCheck?: number }
   | FrameEvent
   | { type: 'done'; runId: number; reason: 'converged' | 'max-iters' }
   | { type: 'error'; runId: number; message: string };
@@ -161,7 +161,7 @@ ctx.onmessage = (e: MessageEvent<WorkerCommand>) => {
         if (id !== runId) { b.dispose(); return; }
         backend = b;
         rate.steps = 0; rate.t = 0; rate.wall = performance.now(); rate.sps = 0; rate.simRate = 0;
-        ctx.postMessage({ type: 'ready', runId, backend: b.kind, fallbackReason, ambient: b.ambientPressure });
+        ctx.postMessage({ type: 'ready', runId, backend: b.kind, fallbackReason, ambient: b.ambientPressure, selfCheck: b.selfCheckError });
         running = m.autoRun;
         restartTimer();
         void postFrame();
