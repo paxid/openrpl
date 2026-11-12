@@ -30,7 +30,10 @@ export interface CaseSpec {
     limiter: Limiter;
     rk: 2 | 3;
     cfl: number;
+    /** steady runs: iteration cap */
     maxIters: number;
+    /** transient runs: simulated end time, s (0 = run until paused) */
+    endTime: number;
     tolOrders: number;
     backend: 'auto' | 'gpu' | 'cpu';
     kinematicViscosity: number;
@@ -48,7 +51,7 @@ export const DEFAULT_CASE: CaseSpec = {
   bc: { start: 'ramp', rampTime: 0.4e-3 },
   solver: {
     model: 'euler', mode: 'transient', flux: 'hllc', order: 2, limiter: 'vanleer', rk: 2,
-    cfl: 0.45, maxIters: 20000, tolOrders: 3, backend: 'auto', kinematicViscosity: 1.5e-3,
+    cfl: 0.45, maxIters: 20000, endTime: 0.05, tolOrders: 3, backend: 'auto', kinematicViscosity: 1.5e-3,
   },
 };
 
@@ -129,14 +132,22 @@ export function simConfigOf(c: CaseSpec): SimConfig {
  * which the running solver can follow live without invalidating results.
  */
 export function solveHash(c: CaseSpec): string {
-  const { operating, ...rest } = c;
-  const key = JSON.stringify({ ...rest, name: undefined, operating: { ...operating, throttle: undefined } });
+  const { operating, solver, ...rest } = c;
+  // stopping criteria only decide how long to run, not what the solution is
+  const { maxIters: _m, endTime: _e, tolOrders: _t, ...solve } = solver;
+  const key = JSON.stringify({ ...rest, solver: solve, name: undefined, operating: { ...operating, throttle: undefined } });
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) {
     h ^= key.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
   return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/** When a run stops: transient on simulated time, steady on iterations (or the residual target). */
+export function runLimits(c: CaseSpec): { maxIters: number; endTime: number } {
+  if (c.solver.mode === 'steady') return { maxIters: Math.max(1, c.solver.maxIters), endTime: Infinity };
+  return { maxIters: Infinity, endTime: c.solver.endTime > 0 ? c.solver.endTime : Infinity };
 }
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);

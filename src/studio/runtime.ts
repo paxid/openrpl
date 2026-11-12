@@ -1,10 +1,12 @@
 import type { Mesh } from '../physics2d/mesh';
 import type { SimConfig } from '../physics2d/euler2d';
-import type { BackendChoice, Speed, WorkerCommand, WorkerEvent } from '../physics2d/sim.worker';
+import type { BackendChoice, DoneReason, Speed, WorkerCommand, WorkerEvent } from '../physics2d/sim.worker';
 
 export interface RunSettings {
   cfl: number;
   maxIters: number;
+  /** simulated seconds; Infinity = until paused */
+  endTime: number;
   tolOrders: number;
   backend: BackendChoice;
 }
@@ -22,7 +24,7 @@ export interface RunMeta {
   ambient: number;
   startedAt: Date;
   status: 'starting' | 'running' | 'paused' | 'done' | 'error';
-  doneReason?: 'converged' | 'max-iters';
+  doneReason?: DoneReason;
   error?: string;
 }
 
@@ -88,7 +90,7 @@ export class Runtime {
     };
     this.ensureWorker();
     this.post({
-      type: 'init', runId, mesh, cfg, cfl: settings.cfl, maxIters: settings.maxIters,
+      type: 'init', runId, mesh, cfg, cfl: settings.cfl, maxIters: settings.maxIters, endTime: settings.endTime,
       tolOrders: settings.tolOrders, backend: settings.backend, autoRun,
     });
     this.emit('meta');
@@ -98,10 +100,15 @@ export class Runtime {
 
   setRunning(running: boolean): void {
     if (!this.meta || this.meta.status === 'starting' || this.meta.status === 'error') return;
-    if (this.meta.status === 'done' && running) return;
     this.post({ type: 'running', value: running });
     this.meta = { ...this.meta, status: running ? 'running' : 'paused' };
     this.emit('meta');
+  }
+
+  /** Live stopping criteria; a finished run continues if they now allow more. */
+  setLimits(maxIters: number, endTime: number): void {
+    this.post({ type: 'limits', maxIters, endTime });
+    if (this.meta) this.meta = { ...this.meta, settings: { ...this.meta.settings, maxIters, endTime } };
   }
 
   step(n: number): void {

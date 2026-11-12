@@ -141,7 +141,7 @@ export class StudyRunner {
     });
     const cfg = simConfigOf(c);
     rt.start(mesh, cfg, {
-      cfl: c.solver.cfl, maxIters: spec.maxIters, tolOrders: Math.max(4, c.solver.tolOrders), backend: c.solver.backend,
+      cfl: c.solver.cfl, maxIters: spec.maxIters, endTime: Infinity, tolOrders: Math.max(4, c.solver.tolOrders), backend: c.solver.backend,
     }, solveHash(c), true);
     rt.setSpeed(4);
   }

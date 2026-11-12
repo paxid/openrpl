@@ -26,8 +26,14 @@ const ALTITUDES = [
   { label: 'Vacuum', pa: 0, ta: null as number | null },
 ];
 
+const RUN_LENGTHS = [
+  { v: 0.01, label: '10 ms' }, { v: 0.05, label: '50 ms' }, { v: 0.2, label: '200 ms' }, { v: 0, label: '∞' },
+];
+
 export interface RunControls {
   status: 'idle' | 'starting' | 'running' | 'paused' | 'done' | 'error';
+  /** finished on its end time or iteration cap: RUN continues instead of restarting */
+  canContinue: boolean;
   autoRun: boolean;
   speed: Speed;
   onRun(): void;
@@ -249,8 +255,23 @@ export function SetupPanel(
             options={[{ v: 2, label: 'SSP-RK2' }, { v: 3, label: 'SSP-RK3' }]} />
         </div>
         <Num label="CFL" value={s.cfl} min={0.05} max={0.9} step={0.05} onCommit={(v) => set('solver', { cfl: v })} />
-        <Num label="Max iterations" value={s.maxIters} min={10} max={10_000_000} step={1000}
-          onCommit={(v) => set('solver', { maxIters: Math.round(v) })} />
+        {s.mode === 'transient' ? (
+          <>
+            <div className="row">
+              <span className="lbl">Run length<InfoTip text="How much simulated time to compute. Real nozzle start-ups take a few milliseconds; the plume needs roughly 1 ms per pass through the domain to settle. ∞ keeps running until you pause. After a run finishes, CONTINUE adds the same length again." /></span>
+              <Seg value={RUN_LENGTHS.some((r) => r.v === s.endTime) ? s.endTime : -1} label="Run length"
+                onChange={(v) => { if (v >= 0) set('solver', { endTime: v }); }}
+                options={[...RUN_LENGTHS, ...(RUN_LENGTHS.some((r) => r.v === s.endTime) ? [] : [{ v: -1, label: 'CUSTOM' }])]} />
+            </div>
+            {s.endTime > 0 && (
+              <Num label="End time" unit="ms" scale={1000} value={s.endTime} min={0.0001} max={10} step={1}
+                onCommit={(v) => set('solver', { endTime: v })} />
+            )}
+          </>
+        ) : (
+          <Num label="Max iterations" value={s.maxIters} min={10} max={10_000_000} step={1000}
+            onCommit={(v) => set('solver', { maxIters: Math.round(v) })} />
+        )}
         {s.mode === 'steady' && (
           <Num label="Residual target" unit="decades" value={s.tolOrders} min={1} max={10} step={0.5}
             onCommit={(v) => set('solver', { tolOrders: v })} />
@@ -267,7 +288,7 @@ export function SetupPanel(
           {running
             ? <button className="btn" onClick={run.onPause}>PAUSE</button>
             : <button className="btn primary" onClick={run.onRun} disabled={!resolved.geometry.ok}>
-                {run.status === 'idle' || run.status === 'done' || run.status === 'error' ? 'RUN' : 'RESUME'}
+                {run.canContinue ? 'CONTINUE' : run.status === 'idle' || run.status === 'done' || run.status === 'error' ? 'RUN' : 'RESUME'}
               </button>}
           <button className="btn" onClick={run.onStep} disabled={running || run.status === 'idle'}>STEP</button>
           <button className="btn" onClick={run.onRestart} disabled={!resolved.geometry.ok}>RESTART</button>

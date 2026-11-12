@@ -8,12 +8,14 @@ import type { Mesh } from './mesh';
 
 export type BackendChoice = 'auto' | 'gpu' | 'cpu';
 export type Speed = 1 | 2 | 4;
+export type DoneReason = 'converged' | 'max-iters' | 'end-time';
 
 export type WorkerCommand =
   | {
     type: 'init'; runId: number; mesh: Mesh; cfg: SimConfig;
-    cfl: number; maxIters: number; tolOrders: number; backend: BackendChoice; autoRun: boolean;
+    cfl: number; maxIters: number; endTime: number; tolOrders: number; backend: BackendChoice; autoRun: boolean;
   }
+  | { type: 'limits'; maxIters: number; endTime: number }
   | { type: 'running'; value: boolean }
   | { type: 'step'; n: number }
   | { type: 'p0'; value: number }
@@ -36,7 +38,7 @@ export interface FrameEvent {
 export type WorkerEvent =
   | { type: 'ready'; runId: number; backend: 'cpu' | 'gpu'; fallbackReason?: string; ambient: number; selfCheck?: number }
   | FrameEvent
-  | { type: 'done'; runId: number; reason: 'converged' | 'max-iters' }
+  | { type: 'done'; runId: number; reason: DoneReason }
   | { type: 'error'; runId: number; message: string };
 
 const ctx = globalThis as unknown as {
@@ -58,6 +60,7 @@ let running = false;
 let speed: Speed = 1;
 let cfl = 0.45;
 let maxIters = Infinity;
+let endTime = Infinity;
 let tolOrders = 3;
 let steady = false;
 let frameReady = true;
@@ -110,6 +113,10 @@ async function tick(): Promise<void> {
         running = false;
         await postFrame();
         ctx.postMessage({ type: 'done', runId, reason: 'max-iters' });
+      } else if (backend.t >= endTime) {
+        running = false;
+        await postFrame();
+        ctx.postMessage({ type: 'done', runId, reason: 'end-time' });
       }
     }
     await postFrame();
@@ -151,7 +158,7 @@ ctx.onmessage = (e: MessageEvent<WorkerCommand>) => {
       backend = null;
       runId = m.runId;
       n = m.mesh.nx * m.mesh.ny;
-      cfl = m.cfl; maxIters = m.maxIters; tolOrders = m.tolOrders;
+      cfl = m.cfl; maxIters = m.maxIters; endTime = m.endTime; tolOrders = m.tolOrders;
       steady = m.cfg.mode === 'steady';
       pool.length = 0;
       frameReady = true;
@@ -170,6 +177,10 @@ ctx.onmessage = (e: MessageEvent<WorkerCommand>) => {
     }
     case 'running':
       running = m.value;
+      break;
+    case 'limits':
+      maxIters = m.maxIters;
+      endTime = m.endTime;
       break;
     case 'step':
       if (backend && !busy) {

@@ -5,7 +5,7 @@ import { fieldDef } from '../physics2d/fields';
 import { classifyConvergence } from '../physics2d/analysis';
 import type { Speed } from '../physics2d/sim.worker';
 import {
-  meshSpecOf, simConfigOf, solveHash, parseProject, type CaseSpec, type ResolvedCase,
+  meshSpecOf, simConfigOf, solveHash, parseProject, runLimits, type CaseSpec, type ResolvedCase,
 } from './case';
 import { Runtime, type LiveFrame } from './runtime';
 import { Recorder } from './recorder';
@@ -122,7 +122,7 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
     snaps.current = [];
     setPb({ live: true, playing: false });
     rt.start(mesh, simConfigOf(cc), {
-      cfl: cc.solver.cfl, maxIters: cc.solver.maxIters, tolOrders: cc.solver.tolOrders, backend: cc.solver.backend,
+      cfl: cc.solver.cfl, ...runLimits(cc), tolOrders: cc.solver.tolOrders, backend: cc.solver.backend,
     }, solveHash(cc), auto);
     rt.setSpeed(prefs.speed);
   }, [mesh, rt, recorder, setPb, prefs.speed]);
@@ -182,6 +182,19 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
     if (meta && meta.caseHash === solveHash(cRef.current)) rt.setP0(c.operating.P0 * c.operating.throttle);
   }, [c.operating.throttle, c.operating.P0, rt]);
 
+  // live stopping criteria: a longer run length extends the current run (and
+  // resumes it if it had stopped on the old limit)
+  const lim = runLimits(c);
+  useEffect(() => {
+    const meta = rt.meta;
+    if (!meta || meta.caseHash !== solveHash(cRef.current)) return;
+    if (meta.settings.maxIters === lim.maxIters && meta.settings.endTime === lim.endTime) return;
+    rt.setLimits(lim.maxIters, lim.endTime);
+    const f = rt.latest;
+    if (meta.status === 'done' && meta.doneReason !== 'converged' && f
+      && f.steps < lim.maxIters && f.t < lim.endTime) rt.setRunning(true);
+  }, [lim.maxIters, lim.endTime, rt]);
+
   // playback timer
   useEffect(() => {
     if (!pb.playing) return;
@@ -222,7 +235,20 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
   const status: StudioStatus = meta ? meta.status : 'idle';
 
   // --- interactions -------------------------------------------------------------
+  // A run that reached its end time or iteration cap can continue for another
+  // chunk of the same length; a converged or stale run starts over.
+  const canContinue = !!meta && !stale && status === 'done' && meta.doneReason !== 'converged';
   const onRun = () => {
+    if (canContinue && meta) {
+      const lim = runLimits(c);
+      const t = latest?.t ?? 0, steps = latest?.steps ?? 0;
+      rt.setLimits(
+        Number.isFinite(lim.maxIters) ? steps + lim.maxIters : Infinity,
+        Number.isFinite(lim.endTime) ? t + lim.endTime : Infinity,
+      );
+      rt.setRunning(true);
+      return;
+    }
     if (!meta || stale || status === 'done' || status === 'error') startRun(true);
     else rt.setRunning(true);
   };
@@ -333,7 +359,7 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
     <div className={`studio${presentation ? ' presentation' : ''}`}>
       <SetupPanel c={c} patch={patch} resolved={resolved} stats={stats} memMB={memMB}
         run={{
-          status, autoRun: prefs.autoRun, speed: prefs.speed,
+          status, canContinue, autoRun: prefs.autoRun, speed: prefs.speed,
           onRun, onPause, onStep, onRestart: () => startRun(true),
           setAutoRun: (v) => setPrefs({ autoRun: v }),
           setSpeed: (s) => { setPrefs({ speed: s }); rt.setSpeed(s); },

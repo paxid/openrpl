@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_CASE, resolveCase, simConfigOf, solveHash, parseCase, parseProject, projectFile,
-  meshSpecOf, type CaseSpec,
+  meshSpecOf, runLimits, type CaseSpec,
 } from './case';
 import { screenSeparation, separationThreshold } from '../physics/separation';
 
@@ -69,6 +69,24 @@ describe('solver config and hashing', () => {
     expect(solveHash(withCase((c) => { c.name = 'other'; c.operating.throttle = 0.6; }))).toBe(h);
     expect(solveHash(withCase((c) => { c.operating.Pa = 5000; }))).not.toBe(h);
     expect(solveHash(withCase((c) => { c.geometry.expansionRatio = 20; }))).not.toBe(h);
+  });
+
+  it('stopping criteria do not invalidate a solution', () => {
+    const h = solveHash(DEFAULT_CASE);
+    expect(solveHash(withCase((c) => { c.solver.maxIters = 99; c.solver.endTime = 0.2; c.solver.tolOrders = 6; }))).toBe(h);
+  });
+
+  it('transient runs stop on simulated time, steady runs on iterations', () => {
+    const t = runLimits(withCase((c) => { c.solver.mode = 'transient'; c.solver.endTime = 0.05; c.solver.maxIters = 10; }));
+    expect(t).toEqual({ maxIters: Infinity, endTime: 0.05 });
+    expect(runLimits(withCase((c) => { c.solver.mode = 'transient'; c.solver.endTime = 0; })).endTime).toBe(Infinity);
+    const s = runLimits(withCase((c) => { c.solver.mode = 'steady'; c.solver.maxIters = 7000; c.solver.endTime = 0.05; }));
+    expect(s).toEqual({ maxIters: 7000, endTime: Infinity });
+  });
+
+  it('old saved cases get a default end time', () => {
+    const old = parseCase({ name: 'old', solver: { mode: 'transient', maxIters: 20000 } });
+    expect(old!.solver.endTime).toBe(DEFAULT_CASE.solver.endTime);
   });
 });
 

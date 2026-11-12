@@ -51,8 +51,10 @@ export function ResultsRail(
   if (meta?.fallbackReason) warnings.push({ kind: 'warn', text: meta.fallbackReason });
   if (c.solver.mode === 'steady' && conv.state === 'stalled') warnings.push({ kind: 'warn', text: conv.label });
   if (status === 'done' && meta?.doneReason === 'converged') warnings.push({ kind: 'ok', text: `Converged to ${c.solver.tolOrders} decades.` });
+  if (status === 'done' && meta?.doneReason === 'end-time') warnings.push({ kind: 'ok', text: `Reached the ${fmtTime(meta.settings.endTime, unit)} end time. CONTINUE runs it longer; set Run length to ∞ to run until paused.` });
+  if (status === 'done' && meta?.doneReason === 'max-iters') warnings.push({ kind: 'ok', text: `Reached ${meta.settings.maxIters.toLocaleString()} iterations. CONTINUE runs more.` });
   if (ver && oneD && Math.abs(ver.mdotThroat / oneD.mdot - 1) < 0.02 && steps > 200) {
-    warnings.push({ kind: 'ok', text: `Throat mass flow within ${pct(ver.mdotThroat, oneD.mdot)} of choked-flow theory.` });
+    warnings.push({ kind: 'ok', text: `Throat mass flow within ${(Math.abs(ver.mdotThroat / oneD.mdot - 1) * 100).toFixed(2)} % of choked-flow theory.` });
   }
 
   return (
