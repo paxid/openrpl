@@ -106,3 +106,7 @@ decades because plume shear layers are genuinely unsteady; the Studies tab uses 
 thrust and mass-flow plateau instead. The GPU path is single precision and does not
 run the viscous model (that falls back to the CPU). Numbers require qualified review
 before any hardware decision.
+
+## Credits
+
+Built by [paxid](https://github.com/paxid), with help from Claude.
