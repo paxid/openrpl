@@ -100,6 +100,7 @@ function updateRate(): void {
 async function tick(): Promise<void> {
   if (!backend || busy) return;
   busy = true;
+  const id = runId;
   try {
     if (running) {
       const left = maxIters - backend.steps;
@@ -121,6 +122,8 @@ async function tick(): Promise<void> {
     }
     await postFrame();
   } catch (err) {
+    // A restart disposes the old backend mid-step; its aborted GPU read is not an error of the new run.
+    if (id !== runId) return;
     running = false;
     ctx.postMessage({ type: 'error', runId, message: String(err) });
   } finally {
