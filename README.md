@@ -1,22 +1,40 @@
 # OpenRPL
 
-A browser-based rocket nozzle CFD workbench. Define a thrust chamber and nozzle, run a
-2D axisymmetric compressible-flow solver in the background, and watch the startup
-blast, shock diamonds, Mach disk and plume form, while thrust and mass flow are
-integrated from the solution and checked against quasi-1D theory.
+**A rocket nozzle CFD workbench that runs in your browser.**
 
-Inspired by [RPL Engine Workbench](https://rocketpropulsionlab.net/product/).
+Design a thrust chamber, press run, and watch the engine light: the starting blast, the shock diamonds and the plume, solved live on your GPU.
 
-## Run
+![Engine start-up: the blast wave leaves the nozzle and the plume settles into shock diamonds, coloured by Mach number](docs/images/startup.gif)
+
+- **Real flow physics.** A 2D axisymmetric compressible-flow solver, not a canned animation.
+- **Fast.** WebGPU compute, about 7,500 steps per second on the 22,000-cell mesh shown here. It falls back to the CPU when WebGPU is not available.
+- **Checks itself.** Thrust and mass flow are compared with quasi-1D theory as it runs. In the run below, throat mass flow lands within 0.1% of theory.
+- **All in the browser.** Plain TypeScript and React, with no server behind it.
+
+## Quick start
+
+You need [Node.js](https://nodejs.org).
 
 ```bash
+git clone https://github.com/paxid/openrpl.git
+cd openrpl
 npm install
-npm run dev      # dev server (any modern browser, macOS/Windows/Linux)
-npm test         # test suite (Vitest)
-npm run build    # static production build in dist/
+npm run dev
 ```
 
-## Workspaces
+Open the address it prints. A sea-level LOX/RP-1 engine starts running straight away, and a short tour shows you around.
+
+## A look inside
+
+**Studio:** set up the engine on the left, watch the flow in the middle, read thrust and Isp on the right.
+
+![The Studio workspace showing a LOX/RP-1 engine at sea level](docs/images/studio.png)
+
+**Quasi-1D:** drag the nozzle wall and see thrust, Isp and exit conditions change instantly, then fire it.
+
+![The Quasi-1D workspace with draggable nozzle control points](docs/images/quasi1d.png)
+
+## The four workspaces
 
 **Studio** (default): the flowfield is the centre of the app.
 
@@ -60,7 +78,9 @@ Quasi-1D.
 
 One case (`CaseSpec`) drives every workspace and is saved in browser local storage.
 
-## 2D solver
+## How it works
+
+### 2D solver
 
 `src/physics2d/`: conservative finite-volume axisymmetric Euler on a body-fitted
 z–r mesh (per-column radii, so the nozzle wall is an exact grid line; geometric
@@ -87,7 +107,7 @@ value along the nozzle; exit-plane thrust just below 1D (the divergence loss);
 steady convergence of a nozzle-only domain by more than 2.8 decades; sizing hits its
 targets.
 
-## Quasi-1D model
+### Quasi-1D model
 
 Steady isentropic flow of a calorically perfect gas with full off-design regime
 handling (no flow, unchoked, shock in nozzle by bisection, over-, ideally and
@@ -107,6 +127,15 @@ thrust and mass-flow plateau instead. The GPU path is single precision and does 
 run the viscous model (that falls back to the CPU). Numbers require qualified review
 before any hardware decision.
 
+On one Windows GPU, the 24 km case of the default altitude study returned no result.
+
+## Development
+
+```bash
+npm test         # 182 tests (Vitest)
+npm run build    # static production build in dist/
+```
+
 ## Credits
 
-Built by [paxid](https://github.com/paxid), with help from Claude.
+Built by [paxid](https://github.com/paxid), with help from Claude. Inspired by [RPL Engine Workbench](https://rocketpropulsionlab.net/product/).
