@@ -65,7 +65,7 @@ export function renderThumb(
   const ctx = target.getContext('2d');
   if (!ctx) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#070a14';
+  ctx.fillStyle = '#101c19';
   ctx.fillRect(0, 0, bw, bh);
   if (!mesh) return;
   const view = thumbView(mesh);

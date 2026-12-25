@@ -60,7 +60,10 @@ export function useCase(): { c: CaseSpec; patch(fn: (c: CaseSpec) => CaseSpec): 
 
   useEffect(() => {
     // a handed-over candidate is applied once; a reload restores the user's edits
-    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('generated')) return;
+    url.searchParams.delete('generated');
+    window.history.replaceState(null, '', url);
   }, []);
   useEffect(() => {
     const id = setTimeout(() => {

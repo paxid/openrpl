@@ -5,7 +5,7 @@ import {
 } from '../physics/geometry';
 import { fmtPressure } from './format';
 import { InfoTip } from './InfoTip';
-import { NumberField } from './NumberField';
+import { Num, SliderRow } from '../studio/ui';
 
 export interface GasState {
   propellant: string; gamma: number; Tc: number; mw: number;
@@ -44,11 +44,20 @@ const ALTITUDES = [
   { label: 'Vacuum', pa: 0 },
 ];
 
+const SHAPES: { label: string; make(): ControlPoint[] }[] = [
+  { label: 'Conical 15°', make: conicalPreset }, { label: 'Bell 80 %', make: bellPreset },
+  { label: 'Vacuum bell ε 40', make: vacuumBellPreset }, { label: 'Compact ε 4', make: compactPreset },
+  { label: 'Dual bell ε 25', make: dualBellPreset }, { label: 'Long cone ε 25', make: longConicalPreset },
+  { label: 'Micro ⌀ 8 mm', make: microPreset },
+];
+
 export function ControlPanel(
   { gas, onChange, onPreset, firing, canFire, onFire, onAbort,
     throttle, onThrottle, burnTime, onBurnTime }: Props,
 ) {
   const set = (patch: Partial<GasState>) => onChange({ ...gas, ...patch });
+
+  const setGas = (key: 'gamma' | 'Tc' | 'mw', v: number) => set({ [key]: v, propellant: 'custom' });
 
   const pickPropellant = (id: string) => {
     const p = PROPELLANTS.find((q) => q.id === id);
@@ -56,111 +65,57 @@ export function ControlPanel(
     else set({ propellant: 'custom' });
   };
 
-  const num = (key: 'gamma' | 'Tc' | 'mw', min: number, max: number, step: number) => ({
-    value: gas[key], min, max, step,
-    onCommit: (v: number) => set({ [key]: v, propellant: 'custom' }),
-  });
-
   return (
-    <aside className="controls">
-      <div className="panel-label">Static fire
-        <InfoTip text="Runs a simulated test-stand firing: the feed valve ramps up, the chamber pressurizes, the throat chokes, and thrust holds for the burn time you set. ABORT jumps straight to cutoff. The thrust trace includes representative ~1% combustion roughness, like real stand data." />
-      </div>
-      <button
-        className={`fire-btn${firing ? ' firing' : ''}`}
-        disabled={!canFire} data-tour="fire"
-        onClick={firing ? onAbort : onFire}
-      >
-        {firing ? 'ABORT' : 'FIRE'}
-      </button>
-      <div className="field" style={{ marginTop: 10 }}>
-        <label>Burn time</label>
-        <span className="slider-value">{burnTime.toFixed(0)} s</span>
-      </div>
-      <input
-        type="range" min="2" max="30" step="1" value={burnTime}
-        aria-label="Burn time"
-        onChange={(e) => onBurnTime(Number(e.target.value))}
-      />
+    <aside className="setup" aria-label="Engine controls">
+      <div className="setup-scroll"><div className="setup-pad">
+        <h2 className="subhead">Gas</h2>
+        <div className="row" data-tour="propellant">
+          <span className="lbl"><label htmlFor="q1d-propellant">Propellant</label>
+            <InfoTip label="Propellant" text="Sets the three gas properties the whole simulation runs on: γ (how springy the gas is when compressed), Tc (combustion temperature), and M (molecular weight: lighter gas leaves faster, which is why hydrogen wins on efficiency)." /></span>
+          <select id="q1d-propellant" value={gas.propellant} onChange={(e) => pickPropellant(e.target.value)}>
+            {PROPELLANTS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        <Num label="γ (Cp/Cv)" value={gas.gamma} min={1.05} max={1.67} step={0.01} onCommit={(v) => setGas('gamma', v)} />
+        <Num label="Tc" unit="K" value={gas.Tc} min={200} max={4500} step={10} onCommit={(v) => setGas('Tc', v)} />
+        <Num label="Molecular weight" unit="kg/kmol" value={gas.mw} min={2} max={60} step={0.1} onCommit={(v) => setGas('mw', v)} />
 
-      <div className="panel-label">Throttle
-        <InfoTip text="Scales the feed pressure into the chamber (10–100%). Thrust follows almost linearly. Drag it while the 2D flowfield runs and the simulation responds live — deep throttle at sea level can push the shock back inside the nozzle." />
-      </div>
-      <input
-        type="range" min="0.1" max="1" step="0.01" value={throttle}
-        aria-label="Throttle"
-        onChange={(e) => onThrottle(Number(e.target.value))}
-      />
-      <div className="slider-value">{Math.round(throttle * 100)}%
-        <span style={{ color: 'var(--muted)', fontSize: 11 }}>
-          {' '}· Pc {fmtPressure(gas.P0 * throttle)}
-        </span>
-      </div>
+        <h2 className="subhead">Operating point</h2>
+        <div data-tour="pc">
+          <SliderRow label="Chamber pressure" value={sliderFromP0(gas.P0)} min={0} max={1} step={0.001}
+            display={fmtPressure(gas.P0)} onChange={(v) => set({ P0: p0FromSlider(v) })}
+            tip="Pressure of the hot gas in the chamber (Pc). More pressure shoves more mass through the throat, so thrust scales almost linearly with it. Real engines run from about 1 MPa (hobby motors) to 30 MPa (Raptor)." />
+        </div>
+        <SliderRow label="Throttle" value={throttle} min={0.1} max={1} step={0.01}
+          display={`${Math.round(throttle * 100)} %, ${fmtPressure(gas.P0 * throttle)}`} onChange={onThrottle}
+          tip="Scales the feed pressure into the chamber (10–100 %). Thrust follows almost linearly. Drag it while the 2D flowfield runs and the simulation responds live: deep throttle at sea level can push the shock back inside the nozzle." />
+        <div data-tour="pa">
+          <SliderRow label="Ambient pressure" value={sliderFromPa(gas.Pa)} min={0} max={1} step={0.001}
+            display={gas.Pa === 0 ? 'Vacuum' : fmtPressure(gas.Pa)} onChange={(v) => set({ Pa: paFromSlider(v) })}
+            tip="The atmosphere outside. It pushes back on the exhaust and subtracts (Pe − Pa)·Ae from thrust, so every engine performs best in vacuum. It also decides the plume shape: squeezed diamonds at sea level, a free balloon in space." />
+          <div className="chips">
+            {ALTITUDES.map((a) => (
+              <button key={a.label} className="chip" aria-pressed={Math.abs(gas.Pa - a.pa) < 1} onClick={() => set({ Pa: a.pa })}>{a.label}</button>
+            ))}
+          </div>
+        </div>
 
-      <div className="panel-label">Propellant
-        <InfoTip text="Sets the three gas properties the whole simulation runs on: γ (how springy the gas is when compressed), Tc (combustion temperature), and M (molecular weight — lighter gas leaves faster, which is why hydrogen wins on efficiency)." />
-      </div>
-      <select
-        value={gas.propellant} data-tour="propellant"
-        onChange={(e) => pickPropellant(e.target.value)}
-      >
-        {PROPELLANTS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        <option value="custom">Custom</option>
-      </select>
-      <div className="field">
-        <label>γ (Cp/Cv)</label>
-        <NumberField aria-label="Ratio of specific heats" {...num('gamma', 1.05, 1.67, 0.01)} />
-      </div>
-      <div className="field">
-        <label>Tc [K]</label>
-        <NumberField aria-label="Chamber temperature" {...num('Tc', 200, 4500, 10)} />
-      </div>
-      <div className="field">
-        <label>M [kg/kmol]</label>
-        <NumberField aria-label="Molecular weight" {...num('mw', 2, 60, 0.1)} />
-      </div>
+        <h2 className="subhead">Starting shapes
+          <InfoTip label="Starting shapes" text="Contours to edit from. Conical is the simple classic; a bell turns the flow gradually for less divergence loss. Big expansion ratios (ε) suit vacuum and small ones suit sea level: too big down low and the flow separates." /></h2>
+        <div className="chips">
+          {SHAPES.map((s) => <button key={s.label} className="chip" onClick={() => onPreset(s.make())}>{s.label}</button>)}
+        </div>
+        <p className="note">Drag a point to shape the wall. Double-click to add one, Alt-click to remove one.
+          With the keyboard, Tab to a point, then use the arrow keys, Enter to add and Delete to remove.</p>
+      </div></div>
 
-      <div className="panel-label">Chamber pressure
-        <InfoTip text="Pressure of the hot gas in the chamber (Pc). More pressure shoves more mass through the throat, so thrust scales almost linearly with it. Real engines run ~1 MPa (hobby motors) to ~30 MPa (Raptor)." />
-      </div>
-      <input
-        type="range" min="0" max="1" step="0.001" data-tour="pc"
-        value={sliderFromP0(gas.P0)} aria-label="Chamber pressure"
-        onChange={(e) => set({ P0: p0FromSlider(Number(e.target.value)) })}
-      />
-      <div className="slider-value">{fmtPressure(gas.P0)}</div>
-
-      <div className="panel-label">Ambient pressure
-        <InfoTip text="The atmosphere outside. It pushes back on the exhaust and subtracts (Pe − Pa)·Ae from thrust — every engine performs best in vacuum. It also decides the plume shape: squeezed diamonds at sea level, a free balloon in space." />
-      </div>
-      <input
-        type="range" min="0" max="1" step="0.001" data-tour="pa"
-        value={sliderFromPa(gas.Pa)} aria-label="Ambient pressure"
-        onChange={(e) => set({ Pa: paFromSlider(Number(e.target.value)) })}
-      />
-      <div className="slider-value">{gas.Pa === 0 ? 'VACUUM' : fmtPressure(gas.Pa)}</div>
-      <div className="preset-row" style={{ marginTop: 8 }}>
-        {ALTITUDES.map((a) => (
-          <button key={a.label} onClick={() => set({ Pa: a.pa })}>{a.label}</button>
-        ))}
-      </div>
-
-      <div className="panel-label">Geometry presets
-        <InfoTip text="Starting contours to edit from. Conical is the simple classic; a bell turns the flow gradually for less divergence loss. Big expansion ratios (ε) suit vacuum; small ones suit sea level — too big down low and the flow separates." />
-      </div>
-      <div className="preset-row">
-        <button onClick={() => onPreset(conicalPreset())}>Conical 15°</button>
-        <button onClick={() => onPreset(bellPreset())}>Bell 80%</button>
-        <button onClick={() => onPreset(vacuumBellPreset())}>Vac bell ε40</button>
-        <button onClick={() => onPreset(compactPreset())}>Compact ε4</button>
-        <button onClick={() => onPreset(dualBellPreset())}>Dual bell ε25</button>
-        <button onClick={() => onPreset(longConicalPreset())}>Long cone ε25</button>
-        <button onClick={() => onPreset(microPreset())}>Micro ⌀8mm</button>
-      </div>
-      <div className="panel-label">Canvas</div>
-      <div style={{ color: 'var(--muted)', fontSize: 11, lineHeight: 1.6 }}>
-        Drag points to shape the wall. Double-click to add a point.
-        Alt-click a point to remove it.
+      <div className="setup-foot">
+        <SliderRow label="Burn time" value={burnTime} min={2} max={30} step={1} display={`${burnTime.toFixed(0)} s`} onChange={onBurnTime}
+          tip="Fire runs a simulated test-stand firing: the feed valve ramps up, the chamber pressurizes, the throat chokes, and thrust holds for this long. Abort jumps straight to cutoff. The thrust trace includes representative 1 % combustion roughness, like real stand data." />
+        <button className={`btn fire-btn ${firing ? '' : 'fire'}`} disabled={!canFire} data-tour="fire" onClick={firing ? onAbort : onFire}>
+          {firing ? 'Abort' : 'Fire'}
+        </button>
       </div>
     </aside>
   );

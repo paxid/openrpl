@@ -6,6 +6,7 @@ interface Props {
   max: number;
   step: number;
   onCommit(v: number): void;
+  id?: string;
   'aria-label'?: string;
 }
 
@@ -35,10 +36,10 @@ export function NumberField({ value, min, max, step, onCommit, ...rest }: Props)
 
   return (
     <input
-      type="number" inputMode="decimal" min={min} max={max} step={step}
+      type="number" inputMode="decimal" autoComplete="off" aria-invalid={editing && !valid} min={min} max={max} step={step}
       value={draft}
       className={valid || !editing ? undefined : 'invalid'}
-      title={`${min} – ${max}`}
+      title={`${min} to ${max}`}
       onFocus={() => setEditing(true)}
       onChange={(e) => {
         setEditing(true);

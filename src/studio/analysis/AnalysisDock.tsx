@@ -9,6 +9,7 @@ import {
 } from '../../physics2d/analysis';
 import { SOLVER_VERSION, MIN_AMBIENT_P } from '../../physics2d/euler2d';
 import type { MeshStats } from '../../physics2d/mesh';
+import { Icon } from '../../ui/Icon';
 import { Chart, ChartLegend, type Series } from './Chart';
 import { Seg, fmt, fmtP, fmtF, fmtLen, pct } from '../ui';
 import { toCsv } from '../../export/csv';
@@ -76,7 +77,7 @@ export function AnalysisDock(
     else if (pField === 'density') y = s.P.map((pp, i) => pp / (R * s.T[i]));
     else if (pField === 'pratio') y = s.P.map((pp) => pp / Math.max(c.operating.Pa, MIN_AMBIENT_P));
     if (!y) return null;
-    return { label: 'Quasi-1D', color: '#8b96b5', x: p.x, y, dash: '5 4' };
+    return { label: 'Quasi-1D', color: 'var(--theory)', x: p.x, y, dash: '5 4' };
   }, [resolved, pField, pWhere, c.gas.mw, c.operating.Pa]);
 
   const def = fieldDef(pField);
@@ -99,22 +100,30 @@ export function AnalysisDock(
   };
 
   const tabs: [Tab, string][] = [
-    ['residuals', 'RESIDUALS'], ['profiles', 'PROFILES'], ['probes', `PROBES${probes.length ? ` (${probes.length})` : ''}`],
-    ['verify', 'VERIFICATION'], ['mesh', 'MESH & COST'], ['bcs', 'BOUNDARIES'], ['prov', 'PROVENANCE'],
+    ['residuals', 'Residuals'], ['profiles', 'Profiles'], ['probes', `Probes${probes.length ? ` (${probes.length})` : ''}`],
+    ['verify', 'Verification'], ['mesh', 'Mesh and cost'], ['bcs', 'Boundaries'], ['prov', 'Provenance'],
   ];
 
   return (
     <section className="dock" aria-label="Analysis" data-tour="dock">
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" aria-label="Analysis" onKeyDown={(e) => {
+        const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        const next = (tabs.findIndex(([id]) => id === tab) + step + tabs.length) % tabs.length;
+        choose(tabs[next][0]);
+        (e.currentTarget.children[next] as HTMLElement).focus();
+      }}>
         {tabs.map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => choose(id)}>{label}</button>
+          <button key={id} role="tab" id={`dock-tab-${id}`} aria-selected={tab === id} aria-controls="dock-panel"
+            tabIndex={tab === id ? 0 : -1} onClick={() => choose(id)}>{label}</button>
         ))}
       </div>
-      <div className="dock-body">
+      <div className="dock-body" role="tabpanel" id="dock-panel" aria-labelledby={`dock-tab-${tab}`}>
         {tab === 'residuals' && (
           <div className="dock-split">
             <Chart xLabel="iteration" yLabel="log₁₀ residual"
-              series={[{ label: 'ρ residual', color: '#58a6ff', x: residualHistory.map((_, i) => i * residualStride), y: residualHistory }]}
+              series={[{ label: 'density residual', color: 'var(--s2)', x: residualHistory.map((_, i) => i * residualStride), y: residualHistory }]}
               yFmt={(v) => v.toFixed(1)} empty="Run the solver to see its residual history." />
             <div className="dock-side">
               <div className="kv">
@@ -124,45 +133,44 @@ export function AnalysisDock(
                 <span className="k">Iterations</span><span className="v">{frame ? frame.steps.toLocaleString() : '—'}</span>
                 {mode === 'steady' && (<><span className="k">Target</span><span className="v">{c.solver.tolOrders} decades</span></>)}
               </div>
+              <button className="btn" onClick={exportResiduals} disabled={!residualHistory.length}>Export CSV</button>
               <p className="note">RMS of ∂ρ/∂t over fluid cells, normalized by its early peak. {mode === 'transient'
                 ? 'In a transient run it tracks real time variation, so it is a monitor, not a convergence test.'
-                : 'Plume shear layers are unsteady in inviscid flow and can hold the residual up even when the nozzle interior has converged — check Verification.'}</p>
-              <button className="btn" onClick={exportResiduals} disabled={!residualHistory.length}>EXPORT CSV</button>
+                : 'Plume shear layers are unsteady in inviscid flow and can hold the residual up even when the nozzle interior has converged. Check Verification.'}</p>
             </div>
           </div>
         )}
 
         {tab === 'profiles' && (
           <div className="dock-split">
-            <div style={{ display: 'grid', gridTemplateRows: 'auto minmax(0,1fr)', height: '100%' }}>
-              <ChartLegend series={[{ label: '2D solution', color: '#ffa02e' }, ...(oneD ? [{ label: 'Quasi-1D', color: '#8b96b5' }] : [])]} />
+            <div className="dock-plot">
+              <ChartLegend series={[{ label: '2D solution', color: 'var(--s1)' }, ...(oneD ? [oneD] : [])]} />
               <Chart xLabel={xIsLen ? (pWhere === 'line' ? 'distance (mm)' : 'z (mm)') : 'r (mm)'}
-                yLabel={`${def.short}${def.unit ? ` (${def.unit})` : ''}`} logY={logY}
+                yLabel={`${def.label}${def.unit ? ` (${def.unit})` : ''}`} logY={logY}
                 xFmt={(v) => (v * 1000).toFixed(0)}
                 series={[
-                  ...(profile ? [{ label: '2D', color: '#ffa02e', x: profile.x, y: profile.values }] : []),
+                  ...(profile ? [{ label: '2D', color: 'var(--s1)', x: profile.x, y: profile.values }] : []),
                   ...(oneD ? [oneD] : []),
                 ]}
-                empty={pWhere === 'line' && !line ? 'Pick the LINE tool in the toolbar and click two points.' : 'Run the solver to sample profiles.'} />
+                empty={pWhere === 'line' && !line ? 'Pick the Line tool beside the window, then click two points.' : 'Run the solver to sample profiles.'} />
             </div>
             <div className="dock-side">
-              <div className="subhead">Location</div>
+              <div className="lbl">Sample along</div>
               <Seg full value={pWhere} label="Profile location" onChange={(v) => setPWhere(v)}
-                options={[{ v: 'center', label: 'AXIS' }, { v: 'wall', label: 'WALL' }, { v: 'exit', label: 'EXIT' }, { v: 'line', label: 'LINE' }]} />
-              <div className="subhead">Field</div>
-              <select className="wide" value={pField} onChange={(e) => setPField(e.target.value as FieldId)}
-                style={{ width: '100%', background: 'var(--bg)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 4, padding: 5, font: '11px var(--mono)' }}>
+                options={[{ v: 'center', label: 'Axis' }, { v: 'wall', label: 'Wall' }, { v: 'exit', label: 'Exit' }, { v: 'line', label: 'Line' }]} />
+              <label className="lbl" htmlFor="profile-field">Field</label>
+              <select id="profile-field" className="wide" value={pField} onChange={(e) => setPField(e.target.value as FieldId)}>
                 {PROFILE_FIELDS.map((f) => <option key={f} value={f}>{fieldDef(f).label}</option>)}
               </select>
+              <button className="btn" onClick={exportProfile} disabled={!profile}>Export CSV</button>
               <p className="note">Dashed: the quasi-1D solution on the same contour. Differences near the wall and exit show 2D effects the 1D model cannot.</p>
-              <button className="btn" onClick={exportProfile} disabled={!profile}>EXPORT CSV</button>
             </div>
           </div>
         )}
 
         {tab === 'probes' && (
           <div className="dock-split">
-            <div style={{ display: 'grid', gridTemplateRows: 'auto minmax(0,1fr)', height: '100%' }}>
+            <div className="dock-plot">
               <ChartLegend series={probes.map((p) => ({ label: `P${p.id}`, color: p.color }))} />
               <Chart xLabel={mode === 'transient' ? 't (ms)' : 'iteration'}
                 yLabel={probeField === 'mach' ? 'Mach' : probeField === 'p' ? 'p (Pa)' : 'T (K)'}
@@ -171,31 +179,32 @@ export function AnalysisDock(
                   label: `P${p.id}`, color: p.color, x: p.t,
                   y: probeField === 'mach' ? p.mach : probeField === 'p' ? p.p : p.T,
                 }))}
-                empty="Pick the PROBE tool in the toolbar and click the flowfield to place probes." />
+                empty="Pick the Probe tool beside the window, then click the flowfield." />
             </div>
             <div className="dock-side">
               <Seg full value={probeField} label="Probe field" onChange={(v) => setProbeField(v)}
-                options={[{ v: 'p', label: 'PRESSURE' }, { v: 'mach', label: 'MACH' }, { v: 'T', label: 'TEMP' }]} />
-              <div className="kv">
+                options={[{ v: 'p', label: 'Pressure' }, { v: 'mach', label: 'Mach' }, { v: 'T', label: 'Temp.' }]} />
+              <ul className="probe-list">
                 {probes.map((p) => (
-                  <span key={p.id} style={{ display: 'contents' }}>
-                    <span className="k" style={{ color: p.color }}>P{p.id} · {(p.z * 1000).toFixed(0)}, {(p.r * 1000).toFixed(0)} mm</span>
-                    <span className="v"><button className="chip" onClick={() => onRemoveProbe(p.id)}>×</button></span>
-                  </span>
+                  <li key={p.id}>
+                    <i style={{ background: p.color }} />
+                    <span>P{p.id} at z {(p.z * 1000).toFixed(0)}, r {(p.r * 1000).toFixed(0)} mm</span>
+                    <button className="chip icon-only" aria-label={`Remove probe P${p.id}`} onClick={() => onRemoveProbe(p.id)}><Icon name="close" /></button>
+                  </li>
                 ))}
-              </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button className="btn" onClick={exportProbes} disabled={!probes.length}>CSV</button>
-                <button className="btn" onClick={onClearProbes} disabled={!probes.length}>CLEAR</button>
+              </ul>
+              <div className="btn-row">
+                <button className="btn" onClick={exportProbes} disabled={!probes.length}>Export CSV</button>
+                <button className="btn" onClick={onClearProbes} disabled={!probes.length}>Clear probes</button>
               </div>
             </div>
           </div>
         )}
 
         {tab === 'verify' && (
-          <div className="dock-split">
+          <div className="dock-notes">
             <table className="tbl">
-              <thead><tr><th>Quantity</th><th>2D</th><th>Quasi-1D</th><th>Δ</th><th>Meaning</th></tr></thead>
+              <thead><tr><th>Quantity</th><th className="n">2D</th><th className="n">Quasi-1D</th><th className="n">Difference</th><th>Meaning</th></tr></thead>
               <tbody>
                 {ver && resolved.oneD ? (
                   <>
@@ -211,7 +220,7 @@ export function AnalysisDock(
                     <tr><td>Momentum / pressure thrust</td><td className="n">{fmtF(ver.momentum)} / {fmtF(ver.pressureThrust)}</td><td colSpan={3}>Split of the exit-plane integral ∫(ρu² + p − Pa) dA.</td></tr>
                     <tr><td>Separation (2D wall)</td>
                       <td className={ver.sep2D?.schmucker.separates ? 'warn' : 'good'} colSpan={2}>
-                        {ver.sep2D ? `${ver.sep2D.summerfield.separates ? 'Summerfield trips' : 'Summerfield clear'} · ${ver.sep2D.schmucker.separates ? 'Schmucker trips' : 'Schmucker clear'}` : '—'}
+                        {ver.sep2D ? `${ver.sep2D.summerfield.separates ? 'Summerfield trips' : 'Summerfield clear'}, ${ver.sep2D.schmucker.separates ? 'Schmucker trips' : 'Schmucker clear'}` : '—'}
                       </td><td colSpan={2}>Empirical screens on the 2D wall pressure. Euler cannot model the separated flow itself.</td></tr>
                   </>
                 ) : (
@@ -219,9 +228,9 @@ export function AnalysisDock(
                 )}
               </tbody>
             </table>
-            <div className="dock-side">
+            <div>
               <p className="note">Compares the 2D flowfield with the quasi-1D solution on the same contour and operating point. Mass flow is a conservation check; thrust and exit Mach differences are real 2D physics.</p>
-              {stats && stats.cellsAcrossThroat < 8 && <p className="note warn">Only {stats.cellsAcrossThroat} rows across the throat — choose FINE or ULTRA for tighter agreement.</p>}
+              {stats && stats.cellsAcrossThroat < 8 && <p className="note warn">Only {stats.cellsAcrossThroat} rows across the throat. Choose the Fine or Ultra mesh for tighter agreement.</p>}
               {stale && <p className="note warn">Results are stale: the case changed since this run.</p>}
             </div>
           </div>
@@ -258,20 +267,20 @@ export function AnalysisDock(
         )}
 
         {tab === 'prov' && (
-          <table className="tbl">
+          <table className="tbl facts">
             <tbody>
-              <tr><td>Solver</td><td className="n">OpenRPL axisymmetric FV v{SOLVER_VERSION}</td></tr>
-              <tr><td>Model</td><td className="n">{c.solver.model === 'euler' ? 'Euler (inviscid)' : `Navier–Stokes-lite, ν ${c.solver.kinematicViscosity}`}</td></tr>
-              <tr><td>Scheme</td><td className="n">{c.solver.flux.toUpperCase()} · {c.solver.order === 2 ? `MUSCL ${c.solver.limiter}` : '1st order'} · SSP-RK{c.solver.rk} · CFL {c.solver.cfl}</td></tr>
-              <tr><td>Mode</td><td className="n">{mode === 'steady' ? `Steady (local time stepping, target ${c.solver.tolOrders} decades)` : 'Transient (global time step)'}</td></tr>
-              <tr><td>Execution</td><td className="n">{meta?.backend ? `${meta.backend.toUpperCase()}${meta.fallbackReason ? ` — ${meta.fallbackReason}` : ''}` : '—'}</td></tr>
-              {meta?.backend === 'gpu' && meta.selfCheck !== undefined && <tr><td>GPU cross-check</td><td className="n">{meta.selfCheck.toExponential(1)} max scaled difference vs the CPU solver after 20 impulsive-start steps</td></tr>}
-              <tr><td>Case hash</td><td className="n">{meta?.caseHash ?? '—'}{stale ? ' (stale)' : ''}</td></tr>
-              <tr><td>Run started</td><td className="n">{meta ? meta.startedAt.toLocaleString() : '—'}</td></tr>
-              <tr><td>Iterations / simulated time</td><td className="n">{frame ? `${frame.steps.toLocaleString()} / ${(frame.t * 1000).toFixed(4)} ms` : '—'}</td></tr>
-              <tr><td>Thermochemistry</td><td className="n">Calorically perfect gas: γ {c.gas.gamma}, Tc {c.gas.Tc} K, M {c.gas.mw} kg/kmol ({c.gas.propellant})</td></tr>
-              <tr><td>Fields available</td><td className="n">{FIELDS.length} derived from (ρ, ρu, ρv, E)</td></tr>
-              <tr><td>Status</td><td className="n">{meta ? `${meta.status}${meta.doneReason ? ` (${meta.doneReason})` : ''}${meta.error ? ` — ${meta.error}` : ''}` : 'Not run'}</td></tr>
+              <tr><td>Solver</td><td>OpenRPL axisymmetric FV v{SOLVER_VERSION}</td></tr>
+              <tr><td>Model</td><td>{c.solver.model === 'euler' ? 'Euler (inviscid)' : `Navier–Stokes-lite, ν ${c.solver.kinematicViscosity}`}</td></tr>
+              <tr><td>Scheme</td><td>{c.solver.flux === 'hllc' ? 'HLLC' : 'Rusanov'}, {c.solver.order === 2 ? `MUSCL ${c.solver.limiter}` : '1st order'}, SSP-RK{c.solver.rk}, CFL {c.solver.cfl}</td></tr>
+              <tr><td>Mode</td><td>{mode === 'steady' ? `Steady (local time stepping, target ${c.solver.tolOrders} decades)` : 'Transient (global time step)'}</td></tr>
+              <tr><td>Execution</td><td>{meta?.backend ? `${meta.backend.toUpperCase()}${meta.fallbackReason ? `: ${meta.fallbackReason}` : ''}` : '—'}</td></tr>
+              {meta?.backend === 'gpu' && meta.selfCheck !== undefined && <tr><td>GPU cross-check</td><td>{meta.selfCheck.toExponential(1)} max scaled difference vs the CPU solver after 20 impulsive-start steps</td></tr>}
+              <tr><td>Case hash</td><td>{meta?.caseHash ?? '—'}{stale ? ' (stale)' : ''}</td></tr>
+              <tr><td>Run started</td><td>{meta ? meta.startedAt.toLocaleString() : '—'}</td></tr>
+              <tr><td>Iterations / simulated time</td><td>{frame ? `${frame.steps.toLocaleString()} / ${(frame.t * 1000).toFixed(4)} ms` : '—'}</td></tr>
+              <tr><td>Thermochemistry</td><td>Calorically perfect gas: γ {c.gas.gamma}, Tc {c.gas.Tc} K, M {c.gas.mw} kg/kmol ({c.gas.propellant})</td></tr>
+              <tr><td>Fields available</td><td>{FIELDS.length} derived from (ρ, ρu, ρv, E)</td></tr>
+              <tr><td>Status</td><td>{meta ? `${meta.status}${meta.doneReason ? ` (${meta.doneReason})` : ''}${meta.error ? `: ${meta.error}` : ''}` : 'Not run'}</td></tr>
             </tbody>
           </table>
         )}
@@ -286,8 +295,8 @@ function Row({ q, a, b, f, tol, note }: { q: string; a: number; b: number; f(v: 
   return (
     <tr>
       <td>{q}</td>
-      <td className="n">{f(a)}</td>
-      <td className="n">{f(b)}</td>
+      <td>{f(a)}</td>
+      <td>{f(b)}</td>
       <td className={`n ${cls}`}>{pct(a, b)}</td>
       <td>{note}</td>
     </tr>

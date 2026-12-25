@@ -5,6 +5,7 @@ import { meshSpecOf, solveHash, type CaseSpec, type ResolvedCase } from '../case
 import { COLORMAPS, colormapCss } from '../colormaps';
 import { Seg, Num, Toggle, fmt, fmtF, fmtP, pct } from '../ui';
 import { InfoTip } from '../../ui/InfoTip';
+import { Icon } from '../../ui/Icon';
 import { Chart, ChartLegend } from '../analysis/Chart';
 import { downloadBlob, downloadText, timestampSlug } from '../../export/download';
 import {
@@ -21,6 +22,9 @@ type Patch = (fn: (c: CaseSpec) => CaseSpec) => void;
 const SPEC_KEY = 'openrpl-study-v1';
 const STYLE_KEY = 'openrpl-study-style-v1';
 const DEFAULT_STYLE: ThumbStyle = { field: 'mach', colormap: 'turbo', scale: 'linear', sonic: true };
+const SHEET_TITLE = '700 20px "National Park", system-ui, sans-serif';
+const SHEET_FONT = '11px B612, "Panel Greek", system-ui, sans-serif';
+const SHEET_BOLD = '700 12px B612, "Panel Greek", system-ui, sans-serif';
 const THUMB_ASPECT = 0.42;
 const CORES = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
 const MAX_WORKERS = Math.max(1, Math.min(4, CORES - 1));
@@ -156,11 +160,11 @@ export function StudiesView(
     out.width = W * 2; out.height = H * 2;
     const g = out.getContext('2d')!;
     g.scale(2, 2);
-    g.fillStyle = '#0b0f1c'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#e6eaf5'; g.font = '600 15px ui-monospace, "SF Mono", Consolas, monospace';
-    g.fillText(`OPENRPL · ${studyParam(ranSpec.param).label.toUpperCase()} STUDY`, pad, 28);
-    g.fillStyle = '#8b96b5'; g.font = '11px ui-monospace, "SF Mono", Consolas, monospace';
-    g.fillText(`${c.name} · ${fieldDef(style.field).label} · ${new Date().toLocaleString()}`, pad, 48);
+    g.fillStyle = '#c9d8cd'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#12302a'; g.font = SHEET_TITLE;
+    g.fillText(`OpenRPL ${studyParam(ranSpec.param).label.toLowerCase()} study`, pad, 28);
+    g.fillStyle = '#3f5b54'; g.font = SHEET_FONT;
+    g.fillText(`${c.name}, ${fieldDef(style.field).label.toLowerCase()}, ${new Date().toLocaleString()}`, pad, 48);
     const all = jobs.map((j) => runner.liveState(j)).filter((s): s is FlowState => !!s);
     const r = sharedScale ? sharedRange(all, style) : null;
     const tmp = document.createElement('canvas');
@@ -168,18 +172,18 @@ export function StudiesView(
       const x = pad + (k % cols) * (tw + pad), y = head + Math.floor(k / cols) * (th + cap + pad);
       renderThumb(tmp, runner.liveState(job), job.mesh ?? null, job.sc.c.mesh.body, style, r, tw, th, 2);
       g.drawImage(tmp, x, y, tw, th);
-      g.strokeStyle = '#232b47'; g.strokeRect(x + 0.5, y + 0.5, tw - 1, th - 1);
-      g.fillStyle = '#ffa02e'; g.font = '600 12px ui-monospace, "SF Mono", Consolas, monospace';
+      g.strokeStyle = '#64807a'; g.strokeRect(x + 0.5, y + 0.5, tw - 1, th - 1);
+      g.fillStyle = '#12302a'; g.font = SHEET_BOLD;
       g.fillText(job.sc.label, x, y + th + 17);
-      g.fillStyle = '#8b96b5'; g.font = '11px ui-monospace, "SF Mono", Consolas, monospace';
+      g.fillStyle = '#3f5b54'; g.font = SHEET_FONT;
       const row = job.row;
-      g.fillText(row ? `F ${fmtF(row.thrust2D)} (1D ${fmtF(row.thrust1D)}) · Isp ${fmt(row.isp2D, 3)} s${row.sep1D || row.sep2D ? ' · SEPARATION RISK' : ''}` : STATUS_TEXT[job.status],
+      g.fillText(row ? `F ${fmtF(row.thrust2D)} (1D ${fmtF(row.thrust1D)}), Isp ${fmt(row.isp2D, 3)} s${row.sep1D || row.sep2D ? ', separation risk' : ''}` : STATUS_TEXT[job.status],
         x, y + th + 32);
     });
     // colour bar
     const by = H - foot + 14, bw = Math.min(360, W - 2 * pad);
     for (let q = 0; q < bw; q++) { g.fillStyle = colormapCss(style.colormap, q / (bw - 1)); g.fillRect(pad + q, by, 1.2, 10); }
-    g.fillStyle = '#8b96b5'; g.font = '10px ui-monospace, "SF Mono", Consolas, monospace';
+    g.fillStyle = '#3f5b54'; g.font = SHEET_FONT;
     const d = fieldDef(style.field);
     g.fillText(r ? tick(r[0], r) : 'per-case range', pad, by + 24);
     g.textAlign = 'right'; g.fillText(r ? `${tick(r[1], r)} ${d.unit}` : '', pad + bw, by + 24);
@@ -204,13 +208,13 @@ export function StudiesView(
 
   return (
     <div className="studies">
-      <aside className="setup study-setup" aria-label="Study setup" data-tour="study-setup">
-        <div className="sec-body" style={{ paddingTop: 14 }}>
-          <div className="subhead" style={{ marginTop: 0 }}>Parameter study</div>
+      <aside className="setup" aria-label="Study setup">
+        <div className="setup-scroll" data-tour="study-setup"><div className="setup-pad">
+          <h2 className="subhead">Parameter study</h2>
           <p className="note">Runs the current case several times, changing one input each time, and lines the results up side by side. Each case runs the steady solver until thrust and mass flow stop changing.</p>
           <div className="row">
-            <label>Sweep<InfoTip text={def.tip} /></label>
-            <select value={spec.param} onChange={(e) => pickParam(e.target.value as StudyParamId)} aria-label="Swept parameter">
+            <span className="lbl"><label htmlFor="study-sweep">Sweep</label><InfoTip label={def.label} text={def.tip} /></span>
+            <select id="study-sweep" value={spec.param} onChange={(e) => pickParam(e.target.value as StudyParamId)}>
               {STUDY_PARAMS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </select>
           </div>
@@ -218,19 +222,19 @@ export function StudiesView(
           <Num label="To" value={spec.to} min={def.min} max={def.max} step={0.1} unit={def.unit} onCommit={(v) => setSpec({ to: v })} />
           <Num label="Cases" value={spec.count} min={1} max={MAX_STUDY_CASES} step={1} onCommit={(v) => setSpec({ count: Math.round(v) })} />
           <div className="row">
-            <span className="lbl">Spacing<InfoTip text="Logarithmic spacing suits ratios like NPR and ε, where each step should be a similar multiple." /></span>
+            <span className="lbl">Spacing<InfoTip label="Spacing" text="Logarithmic spacing suits ratios like NPR and ε, where each step should be a similar multiple." /></span>
             <Seg value={spec.spacing} label="Spacing" onChange={(v) => setSpec({ spacing: v })}
-              options={[{ v: 'linear', label: 'LIN' }, { v: 'log', label: 'LOG' }]} />
+              options={[{ v: 'linear', label: 'Linear' }, { v: 'log', label: 'Log' }]} />
           </div>
-          <div className="chips study-values">
+          <div className="chips">
             {values.map((v, k) => <span key={k} className="chip static">{def.fmt(v)}</span>)}
           </div>
 
-          <div className="subhead">Solver per case</div>
+          <h2 className="subhead">Solver for each case</h2>
           <div className="row">
-            <span className="lbl">Mesh<InfoTip text="FAST is fine for comparing plume shapes. Use FINE when you want thrust numbers to trust to about a percent." /></span>
+            <span className="lbl">Mesh<InfoTip label="Mesh" text="Fast is fine for comparing plume shapes. Use Fine when you want thrust numbers to trust to about a percent." /></span>
             <Seg value={spec.mesh} label="Mesh" onChange={(v: StudyMesh) => setSpec({ mesh: v })}
-              options={(Object.keys(MESH_PRESETS) as StudyMesh[]).map((k) => ({ v: k, label: k.toUpperCase() }))} />
+              options={(Object.keys(MESH_PRESETS) as StudyMesh[]).map((k) => ({ v: k, label: k[0].toUpperCase() + k.slice(1) }))} />
           </div>
           <Num label="Max iterations" value={spec.maxIters} min={1000} max={60000} step={500} onCommit={(v) => setSpec({ maxIters: Math.round(v) })}
             tip="Hard cap per case. Most cases stop earlier, when thrust and mass flow plateau." />
@@ -238,7 +242,7 @@ export function StudiesView(
             onCommit={(v) => setSpec({ tol: v })}
             tip="A case stops when exit thrust and mass flow stay within ± this band for 1500 iterations." />
           <div className="row">
-            <span className="lbl">Parallel runs<InfoTip text={`Cases solved at the same time, each on its own CPU core. This machine reports ${CORES} cores.`} /></span>
+            <span className="lbl">Parallel runs<InfoTip label="Parallel runs" text={`Cases solved at the same time, each on its own CPU core. This machine reports ${CORES} cores.`} /></span>
             <Seg value={Math.min(spec.workers, MAX_WORKERS)} label="Parallel runs" onChange={(v: number) => setSpec({ workers: v })}
               options={Array.from({ length: MAX_WORKERS }, (_, k) => ({ v: k + 1, label: String(k + 1) }))} />
           </div>
@@ -247,25 +251,25 @@ export function StudiesView(
               {spec.param === 'expansion' ? ' (base ε; each case meshes its own contour)' : ''}.</p>
           )}
 
-          <div className="subhead">Base case</div>
+          <h2 className="subhead">Base case</h2>
           <div className="kv">
             <span className="k">Case</span><span className="v">{c.name}</span>
             <span className="k">Chamber</span><span className="v">{fmtP(c.operating.P0 * c.operating.throttle)}</span>
-            <span className="k">Ambient</span><span className="v">{c.operating.Pa === 0 ? 'vacuum' : fmtP(c.operating.Pa)}</span>
+            <span className="k">Ambient</span><span className="v">{c.operating.Pa === 0 ? 'Vacuum' : fmtP(c.operating.Pa)}</span>
             <span className="k">ε</span><span className="v">{fmt(c.geometry.expansionRatio, 3)}</span>
           </div>
-          <p className="note">Edit the base case in the Studio tab. OPEN on a result loads that case back into the Studio.</p>
-        </div>
-        <div className="run-bar">
-          <div className="run-buttons" style={{ gridTemplateColumns: '1fr 1fr' }}>
-            <button className="btn primary" onClick={run} disabled={!resolved.geometry.ok}>{total ? 'RUN AGAIN' : 'RUN STUDY'}</button>
-            <button className="btn danger" onClick={() => runner.stop()} disabled={!active}>STOP</button>
+          <p className="note">Edit the base case in Studio. Open in Studio on a result loads that case back into the Studio.</p>
+        </div></div>
+        <div className="setup-foot">
+          <div className="run-buttons two">
+            <button className="btn primary" onClick={run} disabled={!resolved.geometry.ok}><Icon name="play" />{total ? 'Run again' : 'Run study'}</button>
+            <button className="btn" onClick={() => runner.stop()} disabled={!active}>Stop</button>
           </div>
           {total > 0 && (
             <>
-              <div className="study-progress"><i style={{ width: `${(finished / total) * 100}%` }} /></div>
-              <div className="note" style={{ margin: 0 }}>
-                {finished}/{total} cases · {elapsed.toFixed(0)} s{active ? '' : ' · finished'}
+              <progress className="study-progress" value={finished} max={total} aria-label="Study progress" />
+              <div className="note">
+                {finished} of {total} cases, {elapsed.toFixed(0)} s{active ? '' : ', finished'}
               </div>
             </>
           )}
@@ -274,9 +278,7 @@ export function StudiesView(
 
       <section className="study-main">
         <div className="vbar" role="toolbar" aria-label="Gallery" data-tour="study-bar">
-          <div className="vgroup">
-            <span className="vlabel">FIELD</span>
-            <select value={style.field} aria-label="Field" onChange={(e) => {
+            <select className="field-pick" value={style.field} aria-label="Field" onChange={(e) => {
               const d = fieldDef(e.target.value as FieldId);
               setStyle({ field: d.id, colormap: d.colormap, scale: d.scale });
             }}>
@@ -285,26 +287,26 @@ export function StudiesView(
             <select value={style.colormap} aria-label="Colormap" onChange={(e) => setStyle({ colormap: e.target.value as ColormapId })}>
               {COLORMAPS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
-            <Seg value={style.scale} label="Scale" onChange={(v: ScaleKind) => setStyle({ scale: v })}
-              options={[{ v: 'linear', label: 'LIN' }, { v: 'log', label: 'LOG' }, { v: 'diverging', label: 'DIV' }, { v: 'schlieren', label: 'SCH' }]} />
-          </div>
-          <div className="vgroup">
+            <select className="scale-pick" value={style.scale} aria-label="Colour scale" onChange={(e) => setStyle({ scale: e.target.value as ScaleKind })}>
+              <option value="linear">Linear scale</option>
+              <option value="log">Log scale</option>
+              <option value="diverging">Diverging about ambient</option>
+              <option value="schlieren">Schlieren scale</option>
+            </select>
             <Toggle label="Sonic line" checked={style.sonic} onChange={(v) => setStyle({ sonic: v })} />
             <Toggle label="Shared colour range" checked={sharedScale} onChange={setSharedScale} />
-          </div>
           <span className="spacer" />
-          <div className="vgroup">
-            <button className="chip" onClick={exportSheet} disabled={!total}>CONTACT SHEET (PNG)</button>
-            <button className="chip" onClick={exportCsv} disabled={!done.length}>TABLE (CSV)</button>
-          </div>
+            <button className="chip" onClick={exportSheet} disabled={!total}>Save contact sheet (PNG)</button>
+            <button className="chip" onClick={exportCsv} disabled={!done.length}>Save table (CSV)</button>
         </div>
 
         <div className="study-scroll" data-tour="study-gallery">
           {stale && <div className="note warn study-stale">The base case changed since this study ran. Run it again to compare the current design.</div>}
           {total === 0 ? (
             <div className="study-empty">
-              <div className="study-empty-title">No study yet</div>
-              <p>Pick what to sweep on the left, then RUN STUDY. Try <b>Altitude 0 → 30 km</b> to watch the plume go from pinched and shock-studded at sea level to wide open near vacuum.</p>
+              <h2>See how the engine responds to one change</h2>
+              <p>This sweep runs {values.length} {values.length === 1 ? 'case' : 'cases'} of {def.label.toLowerCase()}, from {def.fmt(values[0])} to {def.fmt(values[values.length - 1])}. An altitude sweep from sea level to 30 km shows the plume go from pinched and full of shocks to wide open near vacuum.</p>
+              <button className="btn primary" onClick={run} disabled={!resolved.geometry.ok}><Icon name="play" />Run study</button>
             </div>
           ) : (
             <>
@@ -316,16 +318,16 @@ export function StudiesView(
                     <figcaption>
                       <div className="study-card-head">
                         <span className="study-card-label">{job.sc.label}</span>
-                        {job.row && (job.row.sep1D || job.row.sep2D) && <span className="study-flag" title="Wall pressure falls below a separation criterion">SEP RISK</span>}
-                        {job.row?.stop === 'max-iters' && <span className="study-flag bad" title="Hit the iteration cap before thrust and mass flow settled. Raise Max iterations.">UNSETTLED</span>}
+                        {job.row && (job.row.sep1D || job.row.sep2D) && <span className="study-flag" title="Wall pressure falls below a separation criterion">Separation risk</span>}
+                        {job.row?.stop === 'max-iters' && <span className="study-flag bad" title="Hit the iteration cap before thrust and mass flow settled. Raise Max iterations.">Unsettled</span>}
                         <span className="spacer" />
-                        <button className="chip" onClick={() => openCase(job)} title="Load this case into the Studio">OPEN</button>
+                        <button className="chip" onClick={() => openCase(job)} title="Load this case into Studio">Open in Studio</button>
                       </div>
                       <div className="study-card-meta">
                         {job.row
-                          ? <>F {fmtF(job.row.thrust2D)} <span className="dim">· 1D {fmtF(job.row.thrust1D)} · Δ {pct(job.row.thrust2D, job.row.thrust1D)}</span></>
+                          ? <>{fmtF(job.row.thrust2D)} <span className="dim">thrust, {pct(job.row.thrust2D, job.row.thrust1D)} from 1D theory</span></>
                           : job.status === 'running'
-                            ? <>iter {job.steps.toLocaleString()} · F {fmtF(job.thrust)}</>
+                            ? <>{fmtF(job.thrust)} <span className="dim">at iteration {job.steps.toLocaleString()}</span></>
                             : job.error ?? STATUS_TEXT[job.status]}
                       </div>
                     </figcaption>
@@ -342,29 +344,29 @@ export function StudiesView(
                 <div className="study-results">
                   <div className="study-charts">
                     <div className="study-chart">
-                      <div className="subhead">Thrust</div>
-                      <ChartLegend series={[{ label: '2D exit plane', color: '#ffa02e' }, { label: 'Quasi-1D', color: '#8b96b5' }]} />
+                      <h2 className="subhead">Thrust</h2>
+                      <ChartLegend series={[{ label: '2D exit plane', color: 'var(--s1)' }, { label: 'Quasi-1D', color: 'var(--theory)', dash: '4 3' }]} />
                       <Chart xLabel={`${ranDef.label} (${ranDef.unit})`} yLabel="kN"
                         series={[
-                          { label: '2D', color: '#ffa02e', x: xs, y: rows.map((r) => r.thrust2D / 1000) },
-                          { label: '1D', color: '#8b96b5', x: xs, y: rows.map((r) => r.thrust1D / 1000), dash: '4 3' },
+                          { label: '2D', color: 'var(--s1)', x: xs, y: rows.map((r) => r.thrust2D / 1000) },
+                          { label: '1D', color: 'var(--theory)', x: xs, y: rows.map((r) => r.thrust1D / 1000), dash: '4 3' },
                         ]} />
                     </div>
                     <div className="study-chart">
-                      <div className="subhead">Specific impulse</div>
-                      <ChartLegend series={[{ label: '2D exit plane', color: '#58a6ff' }, { label: 'Quasi-1D', color: '#8b96b5' }]} />
+                      <h2 className="subhead">Specific impulse</h2>
+                      <ChartLegend series={[{ label: '2D exit plane', color: 'var(--s2)' }, { label: 'Quasi-1D', color: 'var(--theory)', dash: '4 3' }]} />
                       <Chart xLabel={`${ranDef.label} (${ranDef.unit})`} yLabel="s"
                         series={[
-                          { label: '2D', color: '#58a6ff', x: xs, y: rows.map((r) => r.isp2D) },
-                          { label: '1D', color: '#8b96b5', x: xs, y: rows.map((r) => r.isp1D), dash: '4 3' },
+                          { label: '2D', color: 'var(--s2)', x: xs, y: rows.map((r) => r.isp2D) },
+                          { label: '1D', color: 'var(--theory)', x: xs, y: rows.map((r) => r.isp1D), dash: '4 3' },
                         ]} />
                     </div>
                   </div>
-                  <table className="tbl study-table">
+                  <div className="study-table"><table className="tbl">
                     <thead>
                       <tr>
-                        <th>{ranDef.label}</th><th>Thrust 2D</th><th>Thrust 1D</th><th>Δ</th><th>Isp 2D</th><th>Isp 1D</th>
-                        <th>ṁ throat</th><th>ṁ 1D</th><th>Exit M</th><th>1D regime</th><th>Separation</th><th>Iterations</th><th>Stop</th><th>Time</th>
+                        <th>{ranDef.label}</th><th className="n">Thrust 2D</th><th className="n">Thrust 1D</th><th className="n">Difference</th><th className="n">Isp 2D</th><th className="n">Isp 1D</th>
+                        <th className="n">Throat flow</th><th className="n">1D flow</th><th className="n">Exit Mach</th><th>1D regime</th><th>Separation</th><th className="n">Iterations</th><th>Stopped by</th><th className="n">Time</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -387,9 +389,9 @@ export function StudiesView(
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                   {rows.some((r) => r.stop === 'max-iters') && (
-                    <p className="note bad">Cases marked UNSETTLED hit the iteration cap while thrust was still moving: their numbers still carry start-up transients. Raise Max iterations (8000 is a safe start on FAST).</p>
+                    <p className="note bad">Cases marked Unsettled hit the iteration cap while thrust was still moving: their numbers still carry start-up transients. Raise Max iterations (8000 is a safe start on the Fast mesh).</p>
                   )}
                   <p className="note">Thrust is integrated over the 2D exit plane (momentum + pressure). The quasi-1D line assumes perfectly axial exit flow, so 2D sits a few percent lower: that gap is the divergence loss of the real contour. Mass flow in green is within 2 % of choked-flow theory.</p>
                 </div>

@@ -65,7 +65,7 @@ function tickLabels(scale: ScaleKind, range: [number, number], unit: string): [s
   const u = unit ? ` ${unit}` : '';
   if (scale === 'diverging') {
     const d = Math.pow(10, DECADES);
-    return [`÷${d.toFixed(0)}`, 'AMBIENT', `×${d.toFixed(0)}`];
+    return [`÷${d.toFixed(0)}`, 'ambient', `×${d.toFixed(0)}`];
   }
   if (scale === 'schlieren') return ['0', '|∇ρ|', `${f(range[1])}${u}`];
   if (scale === 'log') return [`${f(range[0])}`, `${f(Math.sqrt(range[0] * range[1]))}`, `${f(range[1])}${u}`];
@@ -152,7 +152,7 @@ export function Viewer(
     ctx.clearRect(0, 0, W, H);
     const v = currentView();
     if (!mesh || !v) {
-      ren?.render({ z0: 0, span: 1, rc: 0 }, W, H, dpr, [7, 10, 20]);
+      ren?.render({ z0: 0, span: 1, rc: 0 }, W, H, dpr, [16, 28, 25]);
       return;
     }
     if (ren && meshRef.current !== mesh) { ren.setMesh(mesh); meshRef.current = mesh; }
@@ -199,17 +199,17 @@ export function Viewer(
       if (o.streamlines) drawStreamlines(ctx, vt, mesh, prims.u, prims.v, defaultSeeds(mesh), 'rgba(235, 240, 255, 0.55)');
       if (o.vectors) drawVectors(ctx, vt, mesh, prims.u, prims.v);
     } else {
-      ren?.render(v, W, H, dpr, [7, 10, 20]);
+      ren?.render(v, W, H, dpr, [16, 28, 25]);
     }
     if (display.overlays.mesh) drawMeshLines(ctx, vt, mesh);
     drawBody(ctx, vt, mesh, body);
     drawAxis(ctx, vt);
     if (display.overlays.probes) {
       drawProbes(ctx, vt, probes.map((p) => ({ z: p.z, r: p.r, label: `P${p.id}`, color: p.color })));
-      if (line) drawSegment(ctx, vt, line[0], line[1], '#58a6ff');
+      if (line) drawSegment(ctx, vt, line[0], line[1], '#ffffff');
     }
     if (display.overlays.legend && frame) {
-      drawLegend(ctx, W, H, lut, `${def.short}${display.scale === 'log' ? ' (LOG)' : ''}`, tickLabels(display.scale, range, def.unit));
+      drawLegend(ctx, W, H, lut, `${def.label}${display.scale === 'log' ? ' (log)' : ''}`, tickLabels(display.scale, range, def.unit));
     }
     if (display.overlays.scaleBar) drawScaleBar(ctx, vt);
     onRendered?.({ range, scale: display.scale });
@@ -304,7 +304,7 @@ export function Viewer(
       const rect = e.currentTarget.getBoundingClientRect();
       setTip(Number.isFinite(val) ? {
         x: e.clientX - rect.left, y: e.clientY - rect.top,
-        text: `${def.short} ${Math.abs(val) >= 1e5 || (Math.abs(val) < 1e-2 && val !== 0) ? val.toExponential(3) : val.toFixed(3)}${def.unit ? ' ' + def.unit : ''}  ·  z ${(w[0] * 1000).toFixed(0)} mm, r ${(Math.abs(w[1]) * 1000).toFixed(0)} mm`,
+        text: `${def.label} ${Math.abs(val) >= 1e5 || (Math.abs(val) < 1e-2 && val !== 0) ? val.toExponential(3) : val.toFixed(3)}${def.unit ? ' ' + def.unit : ''} at z ${(w[0] * 1000).toFixed(0)} mm, r ${(Math.abs(w[1]) * 1000).toFixed(0)} mm`,
       } : null);
     }
   };
@@ -321,6 +321,22 @@ export function Viewer(
     }
   };
 
+  /** Keyboard equivalents of drag, scroll and double-click. */
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const v = currentView();
+    if (!v || !mesh || e.metaKey || e.ctrlKey || e.altKey) return;
+    const dz = 0.1 * v.span, dr = (0.1 * v.span * size.H) / size.W;
+    if (e.key === 'ArrowLeft') setView({ ...v, z0: v.z0 - dz });
+    else if (e.key === 'ArrowRight') setView({ ...v, z0: v.z0 + dz });
+    else if (e.key === 'ArrowUp') setView({ ...v, rc: v.rc + dr });
+    else if (e.key === 'ArrowDown') setView({ ...v, rc: v.rc - dr });
+    else if (e.key === '+' || e.key === '=') handleRef?.current?.zoom(1 / 1.25);
+    else if (e.key === '-') handleRef?.current?.zoom(1.25);
+    else if (e.key === '0') setView(null);
+    else return;
+    e.preventDefault();
+  };
+
   const v = currentView();
   const vt = v ? makeVT(v, size.W, size.H) : null;
   return (
@@ -328,7 +344,9 @@ export function Viewer(
       <canvas ref={fieldRef} aria-hidden="true" />
       <canvas
         ref={overRef} className={`overlay tool-${tool}`}
-        role="img" aria-label="Flowfield view"
+        role="application" tabIndex={0}
+        aria-label="Flowfield window. Arrow keys pan, plus and minus zoom, 0 fits the whole domain."
+        onKeyDown={onKeyDown}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onPointerLeave={() => { setTip(null); drag.current = null; }}
         onDoubleClick={() => setView(null)}
@@ -344,7 +362,7 @@ export function Viewer(
       {(message || glError) && <div className={`stage-msg${messageKind === 'bad' || glError ? ' bad' : ''}`}>{glError ?? message}</div>}
       {vt && pendingLine.current && tool === 'line' && (
         <div className="readout-tip" style={{ left: px(vt, pendingLine.current[0]), top: py(vt, pendingLine.current[1]) }}>
-          click the second point
+          Click the second point
         </div>
       )}
     </div>

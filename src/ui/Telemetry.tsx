@@ -3,8 +3,8 @@ import { fmtForce, fmtNum, fmtPressure } from './format';
 import { InfoTip } from './InfoTip';
 
 const REGIME_COLOR: Record<Regime, string> = {
-  'underexpanded': '#58a6ff', 'ideal': '#3fb950', 'overexpanded': '#d29922',
-  'shock-in-nozzle': '#f85149', 'unchoked': '#a371f7', 'no-flow': '#7b87a8',
+  'underexpanded': 'var(--info)', 'ideal': 'var(--good)', 'overexpanded': 'var(--warn)',
+  'shock-in-nozzle': 'var(--bad)', 'unchoked': 'var(--s4)', 'no-flow': 'var(--edge)',
 };
 const REGIME_LABEL: Record<Regime, string> = {
   'underexpanded': 'Underexpanded', 'ideal': 'Ideally expanded',
@@ -12,11 +12,11 @@ const REGIME_LABEL: Record<Regime, string> = {
   'unchoked': 'Unchoked (subsonic)', 'no-flow': 'No flow',
 };
 const REGIME_EXPLAIN: Record<Regime, string> = {
-  'underexpanded': 'Exit pressure above ambient — the plume keeps expanding past the lip. Common at altitude/vacuum.',
-  'ideal': 'Exit pressure equals ambient — peak nozzle efficiency for this atmosphere.',
-  'overexpanded': 'Exit pressure below ambient — the atmosphere squeezes the jet and reflects oblique shocks: shock diamonds.',
+  'underexpanded': 'Exit pressure is above ambient, so the plume keeps expanding past the lip. Common at altitude/vacuum.',
+  'ideal': 'Exit pressure equals ambient: peak nozzle efficiency for this atmosphere.',
+  'overexpanded': 'Exit pressure is below ambient, so the atmosphere squeezes the jet into shock diamonds.',
   'shock-in-nozzle': 'Back-pressure pushed a normal shock inside the divergent section; flow leaves subsonic.',
-  'unchoked': 'The throat never reaches Mach 1 — this is a venturi, not a rocket. Raise chamber pressure.',
+  'unchoked': 'The throat never reaches Mach 1, so this is a venturi and not a rocket. Raise the chamber pressure.',
   'no-flow': 'Ambient pressure is at or above chamber pressure. Nothing flows.',
 };
 
@@ -25,66 +25,41 @@ interface Props { solution: EngineSolution | null; firing?: boolean }
 export function Telemetry({ solution, firing = false }: Props) {
   if (!solution) {
     return (
-      <aside className="telemetry" data-tour="telemetry">
-        <div className="panel-label">Telemetry</div>
-        <div style={{ color: 'var(--muted)', fontSize: 12 }}>
-          Fix the geometry to resume the solve.
-        </div>
+      <aside className="results" aria-label="Performance" data-tour="telemetry">
+        <h2 className="subhead">Performance</h2>
+        <p className="note">Fix the geometry to resume the solve.</p>
       </aside>
     );
   }
   const s = solution;
   return (
-    <aside className="telemetry" data-tour="telemetry">
-      <div className="panel-label">Flow regime
-        <InfoTip text="How exit pressure compares to the atmosphere. This one comparison decides whether the plume balloons outward, gets squeezed into shock diamonds, or the shock is pushed back inside the nozzle." />
+    <aside className="results" aria-label="Performance" data-tour="telemetry">
+      <div className="row status-row">
+        <span className="status" role="status" style={{ ['--lamp' as string]: REGIME_COLOR[s.regime] }}><i />{REGIME_LABEL[s.regime]}</span>
+        <InfoTip label="flow regime" text="How exit pressure compares to the atmosphere. This one comparison decides whether the plume balloons outward, gets squeezed into shock diamonds, or the shock is pushed back inside the nozzle." />
       </div>
-      <span className="badge" key={s.regime} style={{ color: REGIME_COLOR[s.regime] }}>
-        {REGIME_LABEL[s.regime]}
-      </span>
-      <div className="regime-note">{REGIME_EXPLAIN[s.regime]}</div>
+      <p className="note">{REGIME_EXPLAIN[s.regime]}</p>
       {s.separationWarning && (
-        <div className="warn">⚠ Pe/Pa &lt; 0.4 — flow separation likely; results unreliable</div>
+        <p className="note bad">Pe/Pa is below 0.4, so the flow has probably separated from the wall. Treat these results as unreliable.</p>
       )}
 
-      <div className="panel-label">Performance
-        <InfoTip text="Thrust: F = ṁ·Ve + (Pe − Pa)·Ae — momentum thrown backward plus a pressure correction at the exit. Specific impulse is fuel efficiency in seconds (thrust per weight of propellant burned per second): ~250 s for solids, ~450 s for hydrogen." />
-      </div>
-      <div className={`readout primary${firing ? ' live' : ''}`}>
-        <div className="k">Thrust</div>
-        <div className="v">{fmtForce(s.thrust)}</div>
-      </div>
-      <div className="readout">
-        <div className="k">Specific impulse</div>
-        <div className="v">{fmtNum(s.isp, 1)} s</div>
-      </div>
-      <div className="readout">
-        <div className="k">Mass flow</div>
-        <div className="v">{fmtNum(s.mdot, 2)} kg/s</div>
-      </div>
+      <h2 className="subhead">Performance
+        <InfoTip label="Performance" text="Thrust: F = ṁ·Ve + (Pe − Pa)·Ae, momentum thrown backward plus a pressure correction at the exit. Specific impulse is fuel efficiency in seconds (thrust per weight of propellant burned per second): about 250 s for solids, 450 s for hydrogen." /></h2>
+      <div className={`headline${firing ? ' live' : ''}`}><span>Thrust</span><strong>{fmtForce(s.thrust)}</strong></div>
+      <div className="headline small"><span>Specific impulse</span><strong>{fmtNum(s.isp, 1)} s</strong></div>
+      <div className="headline small"><span>Mass flow</span><strong>{fmtNum(s.mdot, 2)} kg/s</strong></div>
 
-      <div className="panel-label">Detail
-        <InfoTip text="Exit-plane state and figure-of-merit numbers. c* rates the combustion (independent of nozzle); CF rates the nozzle (how much the bell amplifies P0·A*, typically 1.3–1.9); ε is exit area over throat area, which sets exit Mach." />
-      </div>
-      <div className="readout-grid">
-        <div className="readout"><div className="k">c*</div>
-          <div className="v">{fmtNum(s.cstar, 0)} m/s</div></div>
-        <div className="readout"><div className="k">CF</div>
-          <div className="v">{fmtNum(s.cf, 3)}</div></div>
-        <div className="readout"><div className="k">Exit Mach</div>
-          <div className="v">{fmtNum(s.Me, 2)}</div></div>
-        <div className="readout"><div className="k">Exit velocity</div>
-          <div className="v">{fmtNum(s.Ve, 0)} m/s</div></div>
-        <div className="readout"><div className="k">Exit pressure</div>
-          <div className="v" style={{ fontSize: 13 }}>{fmtPressure(s.Pe)}</div></div>
-        <div className="readout"><div className="k">Exit temp</div>
-          <div className="v">{fmtNum(s.Te, 0)} K</div></div>
-        <div className="readout"><div className="k">Expansion ε</div>
-          <div className="v">{fmtNum(s.epsilon, 1)}</div></div>
-        <div className="readout"><div className="k">Shock at</div>
-          <div className="v" style={{ fontSize: 13 }}>
-            {s.shockX == null ? '—' : `${fmtNum(1000 * s.shockX, 0)} mm`}
-          </div></div>
+      <h2 className="subhead">Exit and efficiency
+        <InfoTip label="Exit and efficiency" text="Exit-plane state and figure-of-merit numbers. c* rates the combustion (independent of nozzle); CF rates the nozzle (how much the bell amplifies P0·A*, typically 1.3–1.9); ε is exit area over throat area, which sets exit Mach." /></h2>
+      <div className="kv">
+        <span className="k">c*</span><span className="v">{fmtNum(s.cstar, 0)} m/s</span>
+        <span className="k">CF</span><span className="v">{fmtNum(s.cf, 3)}</span>
+        <span className="k">Exit Mach</span><span className="v">{fmtNum(s.Me, 2)}</span>
+        <span className="k">Exit velocity</span><span className="v">{fmtNum(s.Ve, 0)} m/s</span>
+        <span className="k">Exit pressure</span><span className="v">{fmtPressure(s.Pe)}</span>
+        <span className="k">Exit temperature</span><span className="v">{fmtNum(s.Te, 0)} K</span>
+        <span className="k">Expansion ratio ε</span><span className="v">{fmtNum(s.epsilon, 1)}</span>
+        <span className="k">Shock at</span><span className="v">{s.shockX == null ? 'No shock' : `${fmtNum(1000 * s.shockX, 0)} mm`}</span>
       </div>
     </aside>
   );

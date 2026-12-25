@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ControlPoint, GeometryResult } from '../physics/geometry';
 import type { EngineSolution } from '../physics/engine';
 import type { PlumeModel } from '../physics/plume';
-import { inferno } from './colormap';
+import { MACH_SCALE_MAX, sectionColor } from './colormap';
+import { useSize } from './useSize';
 
 interface Props {
   points: ControlPoint[];
@@ -13,8 +14,10 @@ interface Props {
   fire: { t: number; phase: string } | null;
 }
 
-const VB_W = 1000, VB_H = 520, PAD = 70;
-const M_SCALE_MAX = 5; // Mach value mapped to top of colormap
+const PHASE_LABEL: Record<string, string> = {
+  PRESTAGE: 'prestage', IGNITION: 'ignition', 'RAMP-UP': 'ramp-up', MAINSTAGE: 'mainstage', SHUTDOWN: 'shutdown', COMPLETE: 'complete',
+};
+
 
 // Turbulence texture: soft, axially stretched streaks on a tile that wraps in
 // both directions, so translating it by exactly one tile width loops without
@@ -66,7 +69,19 @@ function smoothPath(pts: { x: number; y: number }[]): string {
 
 export function GeometryCanvas({ points, onChange, geometry, solution, plume, fire }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
+  // drawn 1:1 with the window, so labels and handles keep their size on a phone
+  const { ref: frameRef, w: VB_W, h: VB_H } = useSize<HTMLDivElement>(200, 160);
+  const PAD = Math.min(70, Math.max(24, 0.07 * VB_W));
+  const LX = Math.max(18, PAD - 30); // left edge of the clock and legend
   const [drag, setDrag] = useState<number | null>(null);
+
+  // after a keyboard add or remove, focus follows to the point being worked on
+  const focusNext = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusNext.current === null) return;
+    svgRef.current?.querySelectorAll<SVGCircleElement>('.ctl-pt')[focusNext.current]?.focus();
+    focusNext.current = null;
+  }, [points]);
 
   const firing = fire !== null;
 
@@ -89,21 +104,43 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
       svg.getScreenCTM()!.inverse(),
     );
     return { x: (pt.x - PAD) / k + xMin, r: Math.abs(cy - pt.y) / k };
-  }, [k, xMin, cy]);
+  }, [k, xMin, cy, PAD]);
+
+  const movePoint = (i: number, x: number, r: number) => {
+    const next = points.slice();
+    const loX = i > 0 ? points[i - 1].x + 2e-3 : points[i].x;
+    const hiX = i < points.length - 1 ? points[i + 1].x - 2e-3 : points[i].x;
+    next[i] = {
+      x: i === 0 || i === points.length - 1
+        ? points[i].x                                // endpoints keep x
+        : Math.min(hiX, Math.max(loX, x)),
+      r: Math.min(0.25, Math.max(0.004, r)),
+    };
+    onChange(next);
+  };
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (drag === null) return;
     const w = toWorld(e);
-    const next = points.slice();
-    const loX = drag > 0 ? points[drag - 1].x + 2e-3 : points[drag].x;
-    const hiX = drag < points.length - 1 ? points[drag + 1].x - 2e-3 : points[drag].x;
-    next[drag] = {
-      x: drag === 0 || drag === points.length - 1
-        ? points[drag].x                             // endpoints keep x
-        : Math.min(hiX, Math.max(loX, w.x)),
-      r: Math.min(0.25, Math.max(0.004, w.r)),
-    };
-    onChange(next);
+    movePoint(drag, w.x, w.r);
+  };
+
+  /** Keyboard editing: arrows nudge (Shift ×10), Enter adds a point after, Delete removes. */
+  const onPointKey = (i: number, e: React.KeyboardEvent) => {
+    const p = points[i], d = e.shiftKey ? 5e-3 : 5e-4;
+    if (e.key === 'ArrowUp') movePoint(i, p.x, p.r + d);
+    else if (e.key === 'ArrowDown') movePoint(i, p.x, p.r - d);
+    else if (e.key === 'ArrowRight') movePoint(i, p.x + d, p.r);
+    else if (e.key === 'ArrowLeft') movePoint(i, p.x - d, p.r);
+    else if (e.key === 'Enter' && i < points.length - 1) {
+      const q = points[i + 1];
+      focusNext.current = i + 1;
+      onChange([...points.slice(0, i + 1), { x: (p.x + q.x) / 2, r: (p.r + q.r) / 2 }, ...points.slice(i + 1)]);
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && points.length > 4) {
+      focusNext.current = Math.min(i, points.length - 2);
+      onChange(points.filter((_, j) => j !== i));
+    } else return;
+    e.preventDefault();
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
@@ -143,13 +180,13 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
   }
 
   // Flowfield gradient: one stop every 6 stations, colored by local Mach.
-  // Inferno palette: the interior flows visually into the orange exhaust.
+  // The interior flows visually into the orange exhaust.
   const stops = profile && solution
     ? Array.from({ length: Math.ceil(profile.n / 6) }, (_, j) => {
         const i = Math.min(profile.n - 1, j * 6);
         return {
           off: (i / (profile.n - 1)) * 100,
-          color: inferno(solution.M[i] / M_SCALE_MAX),
+          color: sectionColor(solution.M[i] / MACH_SCALE_MAX),
         };
       })
     : [];
@@ -159,7 +196,7 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
   // cell structure still; the motion is gas convecting through it (streak
   // texture below), not the boundary snaking around.
   const xe = profile ? profile.x[profile.n - 1] : 0;
-  const exitColor = solution ? inferno(solution.Me / M_SCALE_MAX) : 'rgb(0,0,0)';
+  const exitColor = solution ? sectionColor(solution.Me / MACH_SCALE_MAX) : 'rgb(0,0,0)';
   const plumeReserve = 1.2 * xSpan;
   const psf = plume && plume.length > 0 ? Math.min(1, plumeReserve / plume.length) : 1;
   let plumeBody = '', plumeMid = '', plumeHalo = '', corePath = '';
@@ -234,14 +271,17 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
 
   const engineOn = solution && solution.regime !== 'no-flow' && solution.regime !== 'unchoked';
 
+  const exitTop = cy - (rMax + tw) * k;
+
   return (
-    <svg
+    <div className="geometry-frame" ref={frameRef}><svg
       ref={svgRef} className={`geometry-canvas${firing ? ' firing' : ''}`}
-      viewBox={`0 0 ${VB_W} ${VB_H}`}
+      width={VB_W} height={VB_H}
       onPointerMove={onPointerMove}
       onPointerUp={() => setDrag(null)}
+      onPointerCancel={() => setDrag(null)}
       onDoubleClick={onDoubleClick}
-      role="application" aria-label="Nozzle geometry editor"
+      role="group" aria-label="Nozzle wall editor"
     >
       <defs>
         <linearGradient
@@ -273,15 +313,15 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
           id="metal" gradientUnits="userSpaceOnUse"
           x1="0" y1={cy - (rMax + tw) * k} x2="0" y2={cy + (rMax + tw) * k}
         >
-          <stop offset="0%" stopColor="#20283f" />
-          <stop offset="10%" stopColor="#5a6584" />
-          <stop offset="22%" stopColor="#9aa5c4" />
-          <stop offset="38%" stopColor="#3c4668" />
-          <stop offset="50%" stopColor="#232b47" />
-          <stop offset="62%" stopColor="#3c4668" />
-          <stop offset="78%" stopColor="#9aa5c4" />
-          <stop offset="90%" stopColor="#5a6584" />
-          <stop offset="100%" stopColor="#20283f" />
+          <stop offset="0%" stopColor="#26312e" />
+          <stop offset="10%" stopColor="#6d7a75" />
+          <stop offset="22%" stopColor="#b9c6c0" />
+          <stop offset="38%" stopColor="#4b5854" />
+          <stop offset="50%" stopColor="#2f3b37" />
+          <stop offset="62%" stopColor="#4b5854" />
+          <stop offset="78%" stopColor="#b9c6c0" />
+          <stop offset="90%" stopColor="#6d7a75" />
+          <stop offset="100%" stopColor="#26312e" />
         </linearGradient>
         <radialGradient id="flashGrad">
           <stop offset="0%" stopColor="#fff6e0" stopOpacity="0.9" />
@@ -290,7 +330,7 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
         </radialGradient>
         <linearGradient id="legendGrad">
           {[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((f) => (
-            <stop key={f} offset={`${f * 100}%`} stopColor={inferno(f)} />
+            <stop key={f} offset={`${f * 100}%`} stopColor={sectionColor(f)} />
           ))}
         </linearGradient>
         <radialGradient id="diamondHalo">
@@ -299,7 +339,7 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
           <stop offset="100%" stopColor="#ffb45e" stopOpacity="0" />
         </radialGradient>
         <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-          <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#161d36" strokeWidth="1" />
+          <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1b2c27" strokeWidth="1" />
         </pattern>
         <pattern id="streaks" width={STREAK_W} height={STREAK_H} patternUnits="userSpaceOnUse">
           <image href={streakTile} width={STREAK_W} height={STREAK_H} />
@@ -380,7 +420,7 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
           <path d={innerPath} fill="url(#flowmap)" opacity="0.92" />
         )}
         {profile && (!solution || solution.regime === 'no-flow') && (
-          <path d={innerPath} fill="#141a30" />
+          <path d={innerPath} fill="#22332e" />
         )}
 
         {/* ignition flash at the throat */}
@@ -391,12 +431,12 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
         {/* engine hardware: wall bands, seams, injector head, flange */}
         {profile && (
           <g>
-            <path d={bandTop} fill="url(#metal)" stroke="#0b0e1a" strokeWidth="0.5" />
-            <path d={bandBot} fill="url(#metal)" stroke="#0b0e1a" strokeWidth="0.5" />
-            <path d={seamTop} fill="none" stroke="rgba(10, 13, 26, 0.45)" strokeWidth="1" />
-            <path d={seamBot} fill="none" stroke="rgba(10, 13, 26, 0.45)" strokeWidth="1" />
+            <path d={bandTop} fill="url(#metal)" stroke="#101c19" strokeWidth="0.5" />
+            <path d={bandBot} fill="url(#metal)" stroke="#101c19" strokeWidth="0.5" />
+            <path d={seamTop} fill="none" stroke="rgba(10, 20, 17, 0.45)" strokeWidth="1" />
+            <path d={seamBot} fill="none" stroke="rgba(10, 20, 17, 0.45)" strokeWidth="1" />
             {/* bright gas-side lip line */}
-            <path d={innerPath} fill="none" stroke="#aab4d4" strokeWidth="1.2" opacity="0.85" />
+            <path d={innerPath} fill="none" stroke="#d5e2d9" strokeWidth="1.2" opacity="0.85" />
             {/* injector head plate + bolts */}
             {(() => {
               const rc = profile.r[0] + tw;
@@ -406,17 +446,17 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
                 <g>
                   <rect
                     x={x0v - wPlate} y={cy - rc * k} width={wPlate} height={2 * rc * k}
-                    rx="3" fill="url(#metal)" stroke="#0b0e1a" strokeWidth="0.5"
+                    rx="3" fill="url(#metal)" stroke="#101c19" strokeWidth="0.5"
                   />
                   {[-0.65, 0, 0.65].map((f) => (
                     <circle key={f} cx={x0v - wPlate / 2} cy={cy + f * rc * k * 0.8}
-                      r="2.4" fill="#141a30" stroke="#5a6584" strokeWidth="0.8" />
+                      r="2.4" fill="#22332e" stroke="#7d8c86" strokeWidth="0.8" />
                   ))}
                   {/* chamber flange ring */}
                   <rect
                     x={x0v + 0.055 * xSpan * k} y={cy - rc * k - 2}
                     width="5" height={2 * rc * k + 4}
-                    rx="2" fill="url(#metal)" stroke="#0b0e1a" strokeWidth="0.5"
+                    rx="2" fill="url(#metal)" stroke="#101c19" strokeWidth="0.5"
                   />
                 </g>
               );
@@ -428,20 +468,18 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
       {/* centerline: engineering dash-dot */}
       <line
         x1={PAD - 30} y1={cy} x2={VB_W - PAD + 30} y2={cy}
-        stroke="#3d4566" strokeWidth="1" strokeDasharray="18 6 3 6" opacity="0.9"
+        stroke="#7a9488" strokeWidth="1" strokeDasharray="18 6 3 6" opacity="0.9"
       />
 
-      {/* throat marker */}
+      {/* throat marker: the label clears the whole engine, a leader drops to the wall */}
       {profile && (
-        <g fontFamily="var(--mono)" fontSize="10" fill="#7b87a8">
+        <g className="throat-mark">
           <line
-            x1={sx(profile.xThroat)} y1={sy(profile.r[profile.throatIndex] + tw) - 14}
-            x2={sx(profile.xThroat)} y2={sy(profile.r[profile.throatIndex] + tw) - 2}
-            stroke="#ffa02e" strokeWidth="1.5"
+            x1={sx(profile.xThroat)} y1={exitTop - 14}
+            x2={sx(profile.xThroat)} y2={sy(profile.r[profile.throatIndex] + tw) - 10}
           />
-          <text x={sx(profile.xThroat)} y={sy(profile.r[profile.throatIndex] + tw) - 20}
-            textAnchor="middle" fill="#ffa02e">
-            THROAT ⌀{(2000 * profile.r[profile.throatIndex]).toFixed(1)}mm
+          <text x={sx(profile.xThroat)} y={exitTop - 20} textAnchor="middle">
+            Throat ⌀ {(2000 * profile.r[profile.throatIndex]).toFixed(1)} mm
           </text>
         </g>
       )}
@@ -452,59 +490,55 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
           <line
             x1={sx(solution.shockX)} y1={cy - 0.98 * k * rMax}
             x2={sx(solution.shockX)} y2={cy + 0.98 * k * rMax}
-            stroke="#f85149" strokeWidth="1.5" strokeDasharray="6 4"
+            stroke="#ff8a7a" strokeWidth="1.5" strokeDasharray="6 4"
           />
-          <text
-            x={sx(solution.shockX) + 6} y={cy - 0.98 * k * rMax + 12}
-            fontFamily="var(--mono)" fontSize="10" fill="#f85149"
-          >NORMAL SHOCK</text>
+          <text x={sx(solution.shockX)} y={cy + (rMax + tw) * k + 18} textAnchor="middle" fontSize="12" fill="#ff8a7a">
+            Normal shock
+          </text>
         </g>
       )}
 
       {/* firing clock */}
       {fire && (
         <text
-          x={PAD - 30} y={32} fontFamily="var(--mono)" fontSize="14"
-          fill="#ffa02e" letterSpacing="2"
+          x={LX} y={32} fontSize="20" fontWeight="700"
+          fill="#f2bd1d"
         >
-          T+{fire.t.toFixed(2)}s · {fire.phase}
+          T+{fire.t.toFixed(2)} s, {PHASE_LABEL[fire.phase] ?? fire.phase}
         </text>
       )}
 
-      {/* Mach legend */}
-      <g fontFamily="var(--mono)" fontSize="9" fill="#7b87a8">
-        <text x={PAD - 30} y={VB_H - 34} letterSpacing="2">MACH</text>
-        <rect x={PAD - 30} y={VB_H - 28} width="140" height="8"
-          fill="url(#legendGrad)" rx="2" />
-        <text x={PAD - 30} y={VB_H - 8}>0</text>
-        <text x={PAD - 30 + 140} y={VB_H - 8} textAnchor="end">{M_SCALE_MAX}+</text>
+      {/* Mach legend, in the corner of the window */}
+      <g fontSize="12" fill="#a9bdb2">
+        <text x={LX} y={VB_H - 44}>Mach number</text>
+        <rect x={LX} y={VB_H - 37} width="140" height="8" fill="url(#legendGrad)" rx="2" />
+        <text x={LX} y={VB_H - 15}>0</text>
+        <text x={LX + 140} y={VB_H - 15} textAnchor="end">{MACH_SCALE_MAX}+</text>
       </g>
 
-      {/* title block */}
-      <g fontFamily="var(--mono)" fontSize="10" fill="#4a5578">
-        <text x={VB_W - PAD} y={VB_H - 18} textAnchor="end">
-          OPENRPL — SECTION A-A — SCALE AUTO
-        </text>
-      </g>
+      {/* no valid wall to draw: show the handles joined up, so it can be put right */}
+      {!profile && (
+        <polyline className="broken-wall" points={points.map((p) => `${sx(p.x)},${sy(p.r)}`).join(' ')} />
+      )}
 
       {/* control points */}
       {points.map((p, i) => (
         <circle
-          key={i} className="ctl-pt" cx={sx(p.x)} cy={sy(p.r)} r="6"
-          fill={drag === i ? '#ffa02e' : '#0b0e1a'}
-          stroke={drag === i ? '#ffa02e' : '#8b96b5'} strokeWidth="1.5"
-          style={{ cursor: 'grab' }}
+          key={i} className={`ctl-pt${drag === i ? ' held' : ''}`} cx={sx(p.x)} cy={sy(p.r)} r="7"
+          tabIndex={0} role="button"
+          aria-label={`Wall point ${i + 1} of ${points.length}: ${(1000 * p.x).toFixed(0)} mm along, radius ${(1000 * p.r).toFixed(1)} mm`}
+          onKeyDown={(e) => onPointKey(i, e)}
           onPointerDown={(e) => {
             setDrag(i);
             try {
               (e.target as Element).setPointerCapture(e.pointerId);
             } catch {
-              // pointer already lost (pen/touch) — drag still tracks via svg moves
+              // pointer already lost (pen/touch): drag still tracks via svg moves
             }
           }}
           onClick={(e) => removePoint(i, e)}
         />
       ))}
-    </svg>
+    </svg></div>
   );
 }

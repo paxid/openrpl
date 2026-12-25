@@ -1,4 +1,5 @@
 import { Seg, fmtTime } from './ui';
+import { Icon } from '../ui/Icon';
 
 export interface Playback {
   live: boolean;          // following the solver
@@ -26,34 +27,34 @@ export function PlaybackStrip(
   const last = Math.max(0, count - 1);
   const value = pb.live ? last : Math.min(pb.index, last);
   return (
-    <div className="pbar" aria-label="Playback" data-tour="playback">
-      <button className={`chip${pb.live ? ' on' : ''}`} onClick={() => setPb({ live: true, playing: false })}
-        title="Follow the running solver">
-        <span className="dot" style={{ background: pb.live ? '#3fb950' : '#56617c' }} />LIVE
-      </button>
-      <button className="chip" disabled={count < 2}
+    <div className="pbar" role="group" aria-label="Playback" data-tour="playback">
+      <button className="chip" aria-pressed={pb.live} onClick={() => setPb({ live: true, playing: false })}
+        title="Follow the running solver">Live</button>
+      <button className="chip pbar-play" disabled={count < 2}
         onClick={() => setPb(pb.playing
           ? { playing: false }
           : { playing: true, live: false, index: pb.live || value >= last ? 0 : value })}>
-        {pb.playing ? '❚❚ PAUSE' : '▶ PLAY'}
+        <Icon name={pb.playing ? 'pause' : 'play'} />{pb.playing ? 'Pause' : 'Play'}
       </button>
-      <button className="chip" disabled={count < 2 || value <= 0}
-        onClick={() => setPb({ live: false, playing: false, index: Math.max(0, value - 1) })} aria-label="Previous frame">◀</button>
-      <button className="chip" disabled={count < 2 || value >= last}
-        onClick={() => setPb({ live: false, playing: false, index: Math.min(last, value + 1) })} aria-label="Next frame">▶</button>
+      <button className="chip icon-only" disabled={count < 2 || value <= 0} title="Previous frame" aria-label="Previous frame"
+        onClick={() => setPb({ live: false, playing: false, index: Math.max(0, value - 1) })}><Icon name="prev" /></button>
+      <button className="chip icon-only" disabled={count < 2 || value >= last} title="Next frame" aria-label="Next frame"
+        onClick={() => setPb({ live: false, playing: false, index: Math.min(last, value + 1) })}><Icon name="next" /></button>
       <input type="range" min={0} max={last} step={1} value={value} disabled={count < 2}
-        aria-label="Recorded frame" onChange={(e) => setPb({ live: false, playing: false, index: Number(e.target.value) })} />
+        aria-label="Recorded frame" aria-valuetext={`Frame ${value + 1} of ${count}`}
+        onChange={(e) => setPb({ live: false, playing: false, index: Number(e.target.value) })} />
       <span className="tval">
-        {frameLabel ? (mode === 'transient' ? fmtTime(frameLabel.t, unit) : `iter ${frameLabel.steps.toLocaleString()}`) : '—'}
+        <strong>{frameLabel ? (mode === 'transient' ? fmtTime(frameLabel.t, unit) : `iter ${frameLabel.steps.toLocaleString()}`) : '—'}</strong>
+        <span title={`Recorded playback uses ${memMB.toFixed(0)} of ${budgetMB.toFixed(0)} MB`}>
+          {count ? `${pb.live ? count : value + 1} of ${count}` : 'no frames'}, {memMB.toFixed(0)}/{budgetMB.toFixed(0)} MB
+        </span>
       </span>
-      <span>{count ? `${pb.live ? count : value + 1}/${count}` : '0 frames'}</span>
-      <button className={`chip${pb.loop ? ' on' : ''}`} onClick={() => setPb({ loop: !pb.loop })}>LOOP</button>
-      <select value={pb.fps} onChange={(e) => setPb({ fps: Number(e.target.value) })} aria-label="Playback rate"
-        style={{ background: 'var(--bg)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 4, font: '10.5px var(--mono)', padding: '2px 4px' }}>
+      <button className="chip icon-only" aria-pressed={pb.loop} aria-label="Loop playback" title="Loop playback"
+        onClick={() => setPb({ loop: !pb.loop })}><Icon name="loop" /></button>
+      <select value={pb.fps} onChange={(e) => setPb({ fps: Number(e.target.value) })} aria-label="Playback rate">
         {[5, 10, 15, 24, 30, 60].map((f) => <option key={f} value={f}>{f} fps</option>)}
       </select>
-      <Seg value={unit} label="Clock unit" onChange={setUnit} options={[{ v: 'ms', label: 'MS' }, { v: 's', label: 'S' }]} />
-      <span title="Recorded playback memory">{memMB.toFixed(0)}/{budgetMB.toFixed(0)} MB</span>
+      <Seg value={unit} label="Clock unit" onChange={setUnit} options={[{ v: 'ms', label: 'ms' }, { v: 's', label: 's' }]} />
     </div>
   );
 }

@@ -1,0 +1,13 @@
+/* Self-hosted, so the workbench still runs with no network.
+   B612 is Airbus's cockpit-display face: fixed-width digits, clear at 11 px.
+   National Park carries the panel legends. Commissioner only supplies Greek
+   (γ, ε, θ, ν …), which B612 does not have. */
+@font-face { font-family: 'B612'; font-weight: 400; font-display: swap;
+  src: url('@fontsource/b612/files/b612-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'B612'; font-weight: 700; font-display: swap;
+  src: url('@fontsource/b612/files/b612-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'National Park'; font-weight: 200 800; font-display: swap;
+  src: url('@fontsource-variable/national-park/files/national-park-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Panel Greek'; font-weight: 100 900; font-display: swap;
+  unicode-range: U+0370-03FF;
+  src: url('@fontsource-variable/commissioner/files/commissioner-greek-wght-normal.woff2') format('woff2'); }

@@ -8,6 +8,7 @@ import { GeometryCanvas } from '../ui/GeometryCanvas';
 import { Telemetry } from '../ui/Telemetry';
 import { Charts } from '../ui/Charts';
 import type { CaseSpec, ResolvedCase } from '../studio/case';
+import './quasi1d.css';
 import { caseWithCustomPoints } from '../studio/useCase';
 
 interface LiveFire { pc: number; t: number; phase: string; solution: EngineSolution }
@@ -130,7 +131,7 @@ export function Quasi1DView(
   };
 
   return (
-    <div className="workbench">
+    <div className="quasi1d">
       <ControlPanel
         gas={gas} onChange={setGas} onPreset={setPoints}
         firing={live !== null} canFire={geometry.ok}
@@ -138,19 +139,17 @@ export function Quasi1DView(
         throttle={throttle} onThrottle={(v) => patch((x) => ({ ...x, operating: { ...x.operating, throttle: v } }))}
         burnTime={burnTime} onBurnTime={setBurnTime}
       />
-      <div className="canvas-zone">
-        <div className="canvas-wrap" data-tour="canvas">
+      <div className="q1d-main">
+        <div className="q1d-window" data-tour="canvas">
           <GeometryCanvas
             points={points} onChange={setPoints}
             geometry={geometry} solution={solution} plume={plume}
             fire={live ? { t: live.t, phase: live.phase } : null}
           />
-          {c.geometry.family !== 'custom' && (
-            <div className="q1d-note">
-              {c.geometry.family === 'bell' ? 'RAO BELL' : 'CONICAL'} contour from the Studio · drag a point to edit it as a custom spline
-            </div>
+          {c.geometry.family !== 'custom' && !live && geometry.ok && (
+            <p className="q1d-note">{c.geometry.family === 'bell' ? 'Rao bell' : 'Conical'} contour from Studio. Drag a point to turn it into your own spline.</p>
           )}
-          {!geometry.ok && <div className="geo-error"><div>INVALID GEOMETRY — {geometry.error}</div></div>}
+          {!geometry.ok && <div className="geo-error" role="alert">Invalid geometry: {geometry.error} Drag the points back, or pick a starting shape.</div>}
         </div>
         <Charts geometry={geometry} solution={solution} trace={trace} firing={live !== null} />
       </div>

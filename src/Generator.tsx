@@ -1,79 +1,109 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PROPELLANTS } from './physics/propellants';
 import {
   ATMOSPHERES, PRESSURE_STEPS, SEARCH_POINTS, SHAPES, optimize,
   type Candidate, type Goal, type RunConfig,
 } from './physics/synthesis';
 import { fmtForce, fmtNum, fmtPressure } from './ui/format';
+import { MACH_SCALE_MAX, sectionColor } from './ui/colormap';
+import { useSize } from './ui/useSize';
+import { AppHeader } from './ui/AppHeader';
+import { Num, Seg } from './studio/ui';
+import './quasi1d/quasi1d.css'; // strip charts and headline readings
 import './generator.css';
 
 const GENERATED_KEY = 'openrpl-generated-candidate';
 const GOAL_COPY: Record<Goal, string> = {
   efficiency: 'Maximize modeled specific impulse and expansion quality.',
-  balanced: 'Trade efficiency against pressure, length, and packaging.',
+  balanced: 'Trade efficiency against pressure, length and packaging.',
   compact: 'Minimize envelope and exit diameter while preserving performance.',
 };
 
+/** Section through the candidate at true proportions, coloured by the solved Mach number. */
 function Contour({ candidate }: { candidate: Candidate }) {
-  const points = candidate.points;
-  const minX = points[0].x;
-  const maxX = points[points.length - 1].x;
-  const maxR = Math.max(...points.map((point) => point.r));
-  const x = (value: number) => 38 + ((value - minX) / (maxX - minX)) * 604;
-  const y = (value: number) => 120 - (value / maxR) * 88;
-  const top = points.map((point) => `${x(point.x)},${y(point.r)}`).join(' ');
-  const bottom = [...points].reverse().map((point) => `${x(point.x)},${240 - y(point.r)}`).join(' ');
+  const { ref, w, h } = useSize<HTMLDivElement>(200, 120);
+  const { profile, solution } = candidate;
+  const n = profile.n, minX = profile.x[0], span = profile.x[n - 1] - minX;
+  const maxR = profile.r.reduce((a, b) => Math.max(a, b), 0);
+  const k = Math.min((w - 48) / span, (h / 2 - 36) / maxR);
+  const x0 = (w - span * k) / 2, cy = h / 2;
+  const x = (v: number) => x0 + (v - minX) * k;
+  const wall = (s: 1 | -1) => Array.from(profile.x, (v, i) => `${x(v).toFixed(1)},${(cy - s * profile.r[i] * k).toFixed(1)}`);
   return (
-    <svg className="generator-contour" viewBox="0 0 680 240" role="img" aria-label={`${candidate.name} contour`}>
-      <defs>
-        <linearGradient id="candidate-flow" x1="0" x2="1">
-          <stop offset="0" stopColor="#10092d" />
-          <stop offset="42%" stopColor="#57106e" />
-          <stop offset="66%" stopColor="#bc3754" />
-          <stop offset="86%" stopColor="#f98c0a" />
-          <stop offset="100%" stopColor="#fcffa4" />
-        </linearGradient>
-      </defs>
-      <line x1="20" y1="120" x2="660" y2="120" stroke="#465372" strokeDasharray="18 7 3 7" />
-      <polygon points={`${top} ${bottom}`} fill="url(#candidate-flow)" opacity="0.85" />
-      <polyline points={top} fill="none" stroke="#dce3f5" strokeWidth="2" />
-      <polyline points={bottom} fill="none" stroke="#dce3f5" strokeWidth="2" />
-      <text x="40" y="27">CHAMBER</text><text x="315" y="27">THROAT</text><text x="590" y="27">EXIT</text>
-    </svg>
+    <div className="contour" ref={ref}>
+      <svg width={w} height={h} role="img" aria-label={`${candidate.name} in section, coloured by Mach number up to ${fmtNum(solution.Me, 2)} at the exit`}>
+        <defs>
+          <linearGradient id="candidate-flow" gradientUnits="userSpaceOnUse" x1={x(minX)} x2={x(minX + span)} y1="0" y2="0">
+            {Array.from({ length: 25 }, (_, q) => (
+              <stop key={q} offset={`${(q / 24) * 100}%`} stopColor={sectionColor(solution.M[Math.round((q / 24) * (n - 1))] / MACH_SCALE_MAX)} />
+            ))}
+          </linearGradient>
+        </defs>
+        <polygon points={[...wall(1), ...wall(-1).reverse()].join(' ')} fill="url(#candidate-flow)" />
+        <line x1="20" x2={w - 20} y1={cy} y2={cy} className="axisline" />
+        <polyline points={wall(1).join(' ')} className="wall" />
+        <polyline points={wall(-1).join(' ')} className="wall" />
+        <text x={x(minX)} y="22">Chamber</text>
+        <text x={x(minX + span)} y="22" textAnchor="end">Exit, Mach {fmtNum(solution.Me, 2)}</text>
+        <text x={x(profile.xThroat)} y={h - 12} textAnchor="middle">Throat</text>
+      </svg>
+    </div>
   );
 }
 
 function StationChart({
-  values, label, color, format,
+  values, throat, label, color, format,
 }: {
-  values: Float64Array; label: string; color: string; format(value: number): string;
+  values: Float64Array; throat: number; label: string; color: string; format(value: number): string;
 }) {
-  const width = 420, height = 112, pad = 10;
+  const { ref, w, h } = useSize<HTMLDivElement>(120, 60);
+  const [hover, setHover] = useState<number | null>(null);
+  const pad = 10, axis = 14, n = values.length;
   let min = Infinity, max = -Infinity;
   for (const value of values) { min = Math.min(min, value); max = Math.max(max, value); }
   if (!(max > min)) max = min + 1;
-  const path = Array.from(values, (value, index) => {
-    const x = pad + index / Math.max(1, values.length - 1) * (width - 2 * pad);
-    const y = height - pad - (value - min) / (max - min) * (height - 2 * pad);
-    return `${index ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(' ');
+  const X = (i: number) => pad + (i / Math.max(1, n - 1)) * (w - 2 * pad);
+  const base = h - pad - axis;
+  const Y = (v: number) => base - ((v - min) / (max - min)) * (base - pad);
+  const marks = [[0, 'Injector', 'start'], [throat, 'Throat', 'middle'], [n - 1, 'Exit', 'end']] as const;
+  const path = Array.from(values, (v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
   return (
-    <div className="station-card">
-      <div><span>{label}</span><strong>{format(max)}</strong></div>
-      <svg viewBox={`0 0 ${width} ${height}`}><path d={path} fill="none" stroke={color} strokeWidth="2" /></svg>
+    <div className="strip">
+      <div className="strip-head"><span>{label}</span><strong>{hover === null ? `max ${format(max)}` : format(values[hover])}</strong></div>
+      <div className="strip-plot" ref={ref}>
+        <svg width={w} height={h} role="img" aria-label={`${label} from injector to exit, maximum ${format(max)}`}
+          onPointerMove={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setHover(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left - pad) / (w - 2 * pad)) * (n - 1)))));
+          }}
+          onPointerLeave={() => setHover(null)}>
+          <line x1={pad} x2={w - pad} y1={base} y2={base} stroke="var(--edge)" />
+          {marks.map(([i, name, anchor]) => (
+            <g key={name}>
+              <line x1={X(i)} x2={X(i)} y1={pad} y2={base} stroke="var(--edge)" strokeDasharray="3 3" />
+              <text x={X(i)} y={h - 4} className="axis" textAnchor={anchor}>{name}</text>
+            </g>
+          ))}
+          <path d={`${path} L${X(n - 1).toFixed(1)},${base} L${X(0).toFixed(1)},${base} Z`} fill={color} opacity="0.12" />
+          <path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
+          {hover !== null && <line x1={X(hover)} x2={X(hover)} y1={pad} y2={base} stroke="var(--ink)" strokeOpacity="0.5" />}
+          {hover !== null && <circle cx={X(hover)} cy={Y(values[hover])} r="4.5" fill={color} stroke="var(--field)" strokeWidth="2" />}
+        </svg>
+      </div>
     </div>
   );
 }
 
 function exitAssessment(candidate: Candidate): string {
-  if (candidate.solution.Pa === 0) return 'Vacuum expansion — no ambient matching target';
+  if (candidate.solution.Pa === 0) return 'Vacuum, so there is no ambient pressure to match';
   const ratio = candidate.solution.Pe / candidate.solution.Pa;
-  if (ratio > 1.08) return `Underexpanded · Pe/Pa ${ratio.toFixed(2)}`;
-  if (ratio < 0.92) return `Overexpanded · Pe/Pa ${ratio.toFixed(2)}`;
-  return `Near matched · Pe/Pa ${ratio.toFixed(2)}`;
+  if (ratio > 1.08) return `Underexpanded, Pe/Pa\u00a0${ratio.toFixed(2)}`;
+  if (ratio < 0.92) return `Overexpanded, Pe/Pa\u00a0${ratio.toFixed(2)}`;
+  return `Near matched, Pe/Pa\u00a0${ratio.toFixed(2)}`;
 }
 
 export default function Generator() {
+  useEffect(() => { document.title = 'Synthesis | OpenRPL'; }, []);
   const [goal, setGoal] = useState<Goal>('balanced');
   const [propellant, setPropellant] = useState('lox-rp1');
   const [atmosphere, setAtmosphere] = useState('Sea level');
@@ -118,143 +148,150 @@ export default function Generator() {
     window.location.assign(`/?view=${view}&generated=1`);
   };
 
+  // on a stacked layout the candidate sits below the list, so bring it into view
+  const mainRef = useRef<HTMLElement>(null);
+  const pick = (index: number) => {
+    setSelectedIndex(index);
+    if (matchMedia('(max-width: 1000px)').matches) mainRef.current?.scrollIntoView({ block: 'start' });
+  };
+
+  const edited = goal !== run.goal || propellant !== run.propellant || atmosphere !== run.atmosphere
+    || targetThrustKn !== run.targetThrustKn || maxPressureMpa !== run.maxPressureMpa || maxThroatMm !== run.maxThroatMm;
+  const gas = PROPELLANTS.find((item) => item.id === propellant);
+  const s = selected?.solution;
+  const regime = s?.regime.replaceAll('-', ' ');
+
   return (
-    <main className="generator-page">
-      <header className="generator-header">
-        <a className="generator-brand" href="/">OPENRPL <span>/ SYNTHESIS LAB</span></a>
-        <nav className="generator-nav" aria-label="Workbench views">
-          <a href="/?view=studio">STUDIO</a><a href="/?view=quasi1d">QUASI-1D</a><a className="active" href="/generate">SYNTHESIS</a>
-        </nav>
-        <div className="generator-status"><i /> SOLVER STACK READY</div>
-      </header>
+    <div className="app">
+      <AppHeader current="synthesis"><span className="spacer" /></AppHeader>
+      <main className="app-body synth" id="workspace" tabIndex={-1}>
+        <aside className="setup" aria-label="Mission">
+          <div className="setup-scroll"><div className="setup-pad">
+            <h1 className="synth-title">Find a nozzle for the mission</h1>
+            <p className="note">Set the limits and search. Every candidate is solved with the full quasi-1D off-design model, and any of them opens in Quasi-1D or Studio.</p>
 
-      <section className="generator-hero">
-        <div>
-          <div className="generator-eyebrow">MISSION-DRIVEN PROPULSION SYNTHESIS</div>
-          <h1>From requirements<br /><span>to a simulated candidate.</span></h1>
-          <p>Search geometry and pressure space with the complete quasi-1D off-design solver, then launch the selected result directly into transient Design or axisymmetric CFD.</p>
-        </div>
-        <div className="hero-ledger">
-          <div><strong>{SHAPES.length}</strong><span>CONTOUR FAMILIES</span></div>
-          <div><strong>{SEARCH_POINTS}</strong><span>OPERATING POINTS</span></div>
-          <div><strong>6</strong><span>FLOW REGIMES</span></div>
-        </div>
-      </section>
+            <h2 className="subhead">Objective</h2>
+            <Seg<Goal> full value={goal} label="Objective" onChange={setGoal}
+              options={[{ v: 'efficiency', label: 'Efficiency' }, { v: 'balanced', label: 'Balanced' }, { v: 'compact', label: 'Compact' }]} />
+            <p className="note">{GOAL_COPY[goal]}</p>
 
-      <div className="generator-grid">
-        <section className="generator-panel generator-inputs">
-          <div className="generator-section-title"><span>01</span> Mission envelope</div>
-          <label>Optimization objective</label>
-          <div className="goal-grid">
-            {(['efficiency', 'balanced', 'compact'] as Goal[]).map((item) => (
-              <button key={item} className={goal === item ? 'active' : ''} onClick={() => setGoal(item)}>{item}</button>
-            ))}
+            <h2 className="subhead">Engine</h2>
+            <div className="row">
+              <label className="lbl" htmlFor="propellant">Propellant</label>
+              <select id="propellant" value={propellant} onChange={(event) => setPropellant(event.target.value)}>
+                {PROPELLANTS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </div>
+            <p className="note">γ {fmtNum(gas?.gamma ?? 0, 2)}, Tc {fmtNum(gas?.Tc ?? 0, 0)} K, molecular weight {fmtNum(gas?.mw ?? 0, 1)}</p>
+            <div className="row">
+              <label className="lbl" htmlFor="atmosphere">Environment</label>
+              <select id="atmosphere" value={atmosphere} onChange={(event) => setAtmosphere(event.target.value)}>
+                {ATMOSPHERES.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+              </select>
+            </div>
+            <p className="note">Ambient pressure {ATMOSPHERES.find((item) => item.name === atmosphere)?.note}</p>
+
+            <h2 className="subhead">Limits</h2>
+            <Num label="Target thrust" unit="kN" value={targetThrustKn} min={0.1} max={1000} step={1} onCommit={setTargetThrustKn} />
+            <Num label="Pressure ceiling" unit="MPa" value={maxPressureMpa} min={0.2} max={30} step={0.1} onCommit={setMaxPressureMpa} />
+            <Num label="Largest throat ⌀" unit="mm" value={maxThroatMm} min={5} max={500} step={1} onCommit={setMaxThroatMm} />
+          </div></div>
+          <div className="setup-foot">
+            <button className="btn primary" onClick={submit}>Search designs</button>
+            <p className="note" role="status">{edited
+              ? 'The mission changed. Search again to update the candidates.'
+              : `${SEARCH_POINTS} solves: ${SHAPES.length} contour families at ${PRESSURE_STEPS} chamber pressures, across all 6 flow regimes.`}</p>
           </div>
-          <p className="field-help">{GOAL_COPY[goal]}</p>
+        </aside>
 
-          <label htmlFor="propellant">Thermochemical preset</label>
-          <select id="propellant" value={propellant} onChange={(event) => setPropellant(event.target.value)}>
-            {PROPELLANTS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-          <div className="gas-strip">
-            <span>γ {fmtNum(PROPELLANTS.find((item) => item.id === propellant)?.gamma ?? 0, 2)}</span>
-            <span>Tc {fmtNum(PROPELLANTS.find((item) => item.id === propellant)?.Tc ?? 0, 0)} K</span>
-            <span>Mw {fmtNum(PROPELLANTS.find((item) => item.id === propellant)?.mw ?? 0, 1)}</span>
-          </div>
-
-          <label htmlFor="atmosphere">Design environment</label>
-          <select id="atmosphere" value={atmosphere} onChange={(event) => setAtmosphere(event.target.value)}>
-            {ATMOSPHERES.map((item) => <option key={item.name} value={item.name}>{item.name} · {item.note}</option>)}
-          </select>
-
-          <div className="generator-fields">
-            <label>Target thrust <span>kN</span><input type="number" min="0.1" max="1000" value={targetThrustKn} onChange={(event) => setTargetThrustKn(Number(event.target.value))} /></label>
-            <label>Pressure ceiling <span>MPa</span><input type="number" min="0.2" max="30" step="0.1" value={maxPressureMpa} onChange={(event) => setMaxPressureMpa(Number(event.target.value))} /></label>
-            <label>Max throat Ø <span>mm</span><input type="number" min="5" max="500" value={maxThroatMm} onChange={(event) => setMaxThroatMm(Number(event.target.value))} /></label>
-          </div>
-
-          <button className="generate-button" onClick={submit}>RUN DESIGN SEARCH <span>↗</span></button>
-          <div className="search-footprint"><span /> FULL OFF-DESIGN SOLVE · {PRESSURE_STEPS} PRESSURES × {SHAPES.length} CONTOURS</div>
-        </section>
-
-        <section className="generator-panel generator-result">
-          <div className="generator-section-title"><span>02</span> Candidate dossier</div>
-          {selected ? (
-            <div className="dossier" key={`${run.id}-${selectedIndex}`}>
-              <div className="result-heading">
+        <section className="synth-main" ref={mainRef} aria-label="Selected candidate">
+          {selected && s ? (
+            <div>
+              <div className="cand-head">
                 <div>
-                  <div className="result-kicker">RANK {String(selectedIndex + 1).padStart(2, '0')} · SEARCH {String(run.id).padStart(2, '0')}</div>
                   <h2>{selected.name}</h2>
-                  <p>{selectedPropellant.name} · {run.atmosphere} · {selected.solution.regime.replaceAll('-', ' ')}</p>
+                  <p>Rank {selectedIndex + 1} in search {run.id}. {selectedPropellant.name}, {run.atmosphere.toLowerCase()}, {regime}.</p>
                 </div>
-                <div className="result-score"><strong>{selected.fit}</strong><span>MISSION FIT</span></div>
+                <div className="cand-actions">
+                  <button className="btn" onClick={() => openInWorkbench('quasi1d')}>Open in Quasi-1D</button>
+                  <button className="btn primary" onClick={() => openInWorkbench('studio')}>Run in Studio</button>
+                </div>
               </div>
 
               <Contour candidate={selected} />
 
-              <div className="result-actions">
-                <button onClick={() => openInWorkbench('quasi1d')}>OPEN IN QUASI-1D</button>
-                <button className="primary" onClick={() => openInWorkbench('studio')}>VALIDATE IN FLOWFIELD STUDIO →</button>
+              <div className="cand-numbers">
+                <div className="headline"><span>Thrust</span><strong>{fmtForce(s.thrust)}</strong></div>
+                <div className="headline"><span>Specific impulse</span><strong>{fmtNum(s.isp, 1)} s</strong></div>
+                <div className="headline"><span>Mission fit</span><strong>{selected.fit}</strong></div>
               </div>
 
-              <div className="solution-status">
-                <div><span>FLOW STATE</span><strong>{selected.solution.regime.replaceAll('-', ' ')}</strong></div>
-                <div><span>EXIT MATCH</span><strong>{exitAssessment(selected)}</strong></div>
-                <div className={selected.solution.separationWarning ? 'bad' : 'good'}><span>SEPARATION</span><strong>{selected.solution.separationWarning ? 'LIKELY' : 'CLEAR'}</strong></div>
+              <div className="cand-tables">
+                <div><h3 className="subhead">Flow</h3><div className="kv">
+                  <span className="k">Flow state</span><span className="v">{regime}</span>
+                  <span className="k">Exit match</span><span className="v">{exitAssessment(selected)}</span>
+                  <span className="k">Separation</span><span className={`v ${s.separationWarning ? 'bad' : 'good'}`}>{s.separationWarning ? 'Likely' : 'Clear'}</span>
+                  <span className="k">Mass flow</span><span className="v">{fmtNum(s.mdot, 2)} kg/s</span>
+                  <span className="k">Exit Mach</span><span className="v">{fmtNum(s.Me, 2)}</span>
+                  <span className="k">Exit velocity</span><span className="v">{fmtNum(s.Ve, 0)} m/s</span>
+                  <span className="k">Exit pressure</span><span className="v">{fmtPressure(s.Pe)}</span>
+                </div></div>
+                <div><h3 className="subhead">Engine</h3><div className="kv">
+                  <span className="k">Chamber pressure</span><span className="v">{fmtPressure(selected.pressure)}</span>
+                  <span className="k">Characteristic velocity</span><span className="v">{fmtNum(s.cstar, 0)} m/s</span>
+                  <span className="k">Thrust coefficient</span><span className="v">{fmtNum(s.cf, 3)}</span>
+                  <span className="k">Expansion ratio ε</span><span className="v">{fmtNum(s.epsilon, 1)}</span>
+                  <span className="k">Throat ⌀</span><span className="v">{fmtNum(selected.throatDiameter, 1)} mm</span>
+                  <span className="k">Exit ⌀</span><span className="v">{fmtNum(selected.exitDiameter, 0)} mm</span>
+                  <span className="k">Concept length</span><span className="v">{fmtNum(selected.length * 1000, 0)} mm</span>
+                </div></div>
+                <div><h3 className="subhead">Where the thrust comes from</h3><div className="kv">
+                  <span className="k">Momentum</span><span className="v">{fmtForce(selected.momentumThrust)}</span>
+                  <span className="k">Exit pressure</span><span className="v">{fmtForce(selected.pressureThrust)}</span>
+                </div>
+                <p className="note">The search picked ε {fmtNum(s.epsilon, 1)} at {fmtPressure(selected.pressure)}, then scaled the throat to {fmtNum(selected.throatDiameter, 1)} mm to hit the thrust. Scaling keeps the shape, so the Mach, pressure and temperature along the engine stay the same.</p></div>
               </div>
 
-              <div className="metric-grid expanded">
-                <div><span>THRUST</span><strong>{fmtForce(selected.solution.thrust)}</strong></div>
-                <div><span>SPECIFIC IMPULSE</span><strong>{fmtNum(selected.solution.isp, 1)} s</strong></div>
-                <div><span>MASS FLOW</span><strong>{fmtNum(selected.solution.mdot, 2)} kg/s</strong></div>
-                <div><span>CHAMBER PRESSURE</span><strong>{fmtPressure(selected.pressure)}</strong></div>
-                <div><span>CHARACTERISTIC VELOCITY</span><strong>{fmtNum(selected.solution.cstar, 0)} m/s</strong></div>
-                <div><span>THRUST COEFFICIENT</span><strong>{fmtNum(selected.solution.cf, 3)}</strong></div>
-                <div><span>EXIT MACH</span><strong>M {fmtNum(selected.solution.Me, 2)}</strong></div>
-                <div><span>EXIT VELOCITY</span><strong>{fmtNum(selected.solution.Ve, 0)} m/s</strong></div>
-                <div><span>EXIT PRESSURE</span><strong>{fmtPressure(selected.solution.Pe)}</strong></div>
-                <div><span>THROAT Ø</span><strong>{fmtNum(selected.throatDiameter, 1)} mm</strong></div>
-                <div><span>EXIT Ø</span><strong>{fmtNum(selected.exitDiameter, 0)} mm</strong></div>
-                <div><span>CONCEPT LENGTH</span><strong>{fmtNum(selected.length * 1000, 0)} mm</strong></div>
-              </div>
-
-              <div className="station-grid">
-                <StationChart values={selected.solution.M} label="MACH DISTRIBUTION" color="#65c7f7" format={(value) => `M ${value.toFixed(2)}`} />
-                <StationChart values={selected.solution.P} label="STATIC PRESSURE" color="#ffa02e" format={fmtPressure} />
-              </div>
-
-              <div className="force-accounting">
-                <div className="alternatives-title">THRUST ACCOUNTING</div>
-                <div><span>MOMENTUM</span><strong>{fmtForce(selected.momentumThrust)}</strong></div>
-                <div><span>PRESSURE</span><strong>{fmtForce(selected.pressureThrust)}</strong></div>
-                <div><span>EXPANSION ε</span><strong>{fmtNum(selected.solution.epsilon, 1)}</strong></div>
-              </div>
-
-              <div className="why-box"><div>ENGINEERING READOUT</div><p>The solver selected ε={fmtNum(selected.solution.epsilon, 1)} at {fmtPressure(selected.pressure)}. Geometric similarity scales the throat to {fmtNum(selected.throatDiameter, 1)} mm while preserving the complete station-by-station Mach, pressure, and temperature solution.</p></div>
-
-              <div className="alternatives">
-                <div className="alternatives-title">RANKED TRADE SPACE · BEST OPERATING POINT PER CONTOUR FAMILY</div>
-                {results.map((candidate, index) => (
-                  <button className={`alternative-row${index === selectedIndex ? ' active' : ''}`} key={`${candidate.name}-${candidate.pressure}`} onClick={() => setSelectedIndex(index)}>
-                    <span>{String(index + 1).padStart(2, '0')}</span><strong>{candidate.name}</strong><em>{candidate.fit} fit</em><em>{fmtNum(candidate.solution.isp, 1)} s</em><em>{fmtPressure(candidate.pressure)}</em>
-                  </button>
-                ))}
+              <div className="cand-strips">
+                <StationChart values={s.M} throat={selected.profile.throatIndex} label="Mach number" color="var(--s2)" format={(value) => value.toFixed(2)} />
+                <StationChart values={s.P} throat={selected.profile.throatIndex} label="Static pressure" color="var(--s1)" format={fmtPressure} />
               </div>
             </div>
-          ) : <div className="no-result">No stable candidate was found. Increase the pressure or throat envelope.</div>}
+          ) : (
+            <div className="synth-empty">
+              <h2>No stable candidate fits these limits</h2>
+              <p>Raise the pressure ceiling or the largest throat, then search again.</p>
+            </div>
+          )}
+
+          <div className="models">
+            <h2>How far to trust each model</h2>
+            <div className="models-grid">
+              <div><h3>Quasi-1D, used by this search</h3><p>All six operating regimes, choking, normal shocks, separation warnings, pressure thrust and station distributions. {SEARCH_POINTS} solves for each search.</p></div>
+              <div><h3>Axisymmetric Euler, in Studio</h3><p>A finite-volume half-plane revolved around the centreline, which replaces millions of redundant 3D cells with 12k to 51k.</p></div>
+              <div><h3>Navier–Stokes-lite, optional in Studio</h3><p>Adds effective momentum and thermal diffusion (ν and Pr) with no-slip walls. Approximate, and labelled that way.</p></div>
+            </div>
+            <p className="note">Educational preliminary-design estimates only. Real hardware needs reacting chemistry, heat transfer, structural, combustion-stability and qualified safety analysis.</p>
+          </div>
         </section>
-      </div>
 
-      <section className="physics-stack">
-        <div className="stack-heading"><span>03</span><div><strong>Solver stack</strong><p>Progressive fidelity without pretending a browser is a supercomputer.</p></div></div>
-        <div className="stack-grid">
-          <article><b>01</b><span>ACTIVE IN SEARCH</span><h3>Full quasi-1D</h3><p>All six operating regimes, choking, normal shocks, separation warnings, pressure thrust, and station distributions.</p><em>{SEARCH_POINTS} solves / search</em></article>
-          <article><b>02</b><span>WORKBENCH CFD</span><h3>Axisymmetric Euler</h3><p>A finite-volume R–Z half-plane is revolved mathematically around the centerline, replacing millions of redundant 3D cells.</p><em>12k–51k cells</em></article>
-          <article><b>03</b><span>OPTIONAL MODEL</span><h3>Navier–Stokes-lite</h3><p>Operator-split effective momentum and thermal diffusion with no-slip walls and Prandtl coupling. Approximate, clearly labeled.</p><em>νeff + Pr transport</em></article>
-        </div>
-      </section>
-
-      <footer className="generator-footer"><span>Educational preliminary-design estimates only. Real hardware requires reacting chemistry, heat transfer, structural, combustion-stability, and qualified safety analysis.</span><a href="/">RETURN TO WORKBENCH</a></footer>
-    </main>
+        <aside className="results" aria-label="Ranked candidates">
+          <h2 className="subhead">Ranked candidates</h2>
+          <p className="note">The best operating point for each contour family, ordered by the objective. Fit scores the throat limit, exit match and flow state on their own, so its order can differ.</p>
+          {results.length === 0 && <p className="note">Nothing to rank yet.</p>}
+          <ol className="ranked">
+            {results.map((candidate, index) => (
+              <li key={`${candidate.name}-${candidate.pressure}`}>
+                <button aria-pressed={index === selectedIndex} onClick={() => pick(index)}>
+                  <span className="ranked-name"><b>{index + 1}</b> {candidate.name}</span>
+                  <span className="ranked-fit" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, candidate.fit))}%` }} /></span>
+                  <span className="ranked-meta"><span>Fit {candidate.fit}</span><span>{fmtNum(candidate.solution.isp, 1)} s</span><span>{fmtPressure(candidate.pressure)}</span></span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </aside>
+      </main>
+    </div>
   );
 }

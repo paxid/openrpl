@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export interface TourStep {
   target: string | null;   // CSS selector to spotlight; null = centered welcome card
@@ -10,22 +10,22 @@ export const QUASI1D_STEPS: TourStep[] = [
   {
     target: null,
     title: 'OpenRPL',
-    body: 'This is a live rocket-engine simulator. Everything on screen — thrust, temperatures, the plume — is computed from compressible-flow physics as you move things. This one-minute tour shows you the controls.',
+    body: 'This is a live rocket-engine simulator. Everything on screen (thrust, temperatures, the plume) is computed from compressible-flow physics as you move things. This one-minute tour shows you the controls.',
   },
   {
     target: '[data-tour="canvas"]',
     title: 'Your engine, in cross-section',
-    body: 'Drag the dots to reshape the chamber and nozzle — the physics updates instantly. Double-click adds a point, Alt-click removes one. Colors show gas speed: dark blue is slow, orange is Mach 3+. The pinch in the middle is the throat, where the gas hits exactly the speed of sound.',
+    body: 'Drag the dots to reshape the chamber and nozzle, and the physics updates instantly. Double-click adds a point, Alt-click removes one. Colors show gas speed: dark blue is slow, orange is Mach 3+. The pinch in the middle is the throat, where the gas hits exactly the speed of sound.',
   },
   {
     target: '[data-tour="propellant"]',
     title: "What's burning",
-    body: 'Each preset sets three numbers: combustion temperature Tc, molecular weight M, and γ (how springy the gas is). Lighter, hotter gas leaves faster — that is why hydrogen engines top the efficiency charts. Edit any field to make a custom gas.',
+    body: 'Each preset sets three numbers: combustion temperature Tc, molecular weight M, and γ (how springy the gas is). Lighter, hotter gas leaves faster, which is why hydrogen engines top the efficiency charts. Edit any field to make a custom gas.',
   },
   {
     target: '[data-tour="pc"]',
     title: 'Chamber pressure',
-    body: 'The push behind everything. Slide it low and watch the flow regime fall apart — a nozzle stops working when there is not enough pressure to keep the throat choked.',
+    body: 'The push behind everything. Slide it low and watch the flow regime fall apart. A nozzle stops working when there is not enough pressure to keep the throat choked.',
   },
   {
     target: '[data-tour="pa"]',
@@ -34,36 +34,41 @@ export const QUASI1D_STEPS: TourStep[] = [
   },
   {
     target: '[data-tour="telemetry"]',
-    title: 'Telemetry',
-    body: 'Thrust and specific impulse (fuel efficiency, in seconds) are the headline numbers. The badge names the flow regime. Tap the small i buttons anywhere for a plain-English explanation of each value.',
+    title: 'Performance',
+    body: 'Thrust and specific impulse (fuel efficiency, in seconds) are the headline numbers. The lamp at the top names the flow regime. Tap the small i buttons anywhere for a plain-English explanation of each value.',
   },
   {
     target: '[data-tour="charts"]',
     title: 'Along the engine',
-    body: 'Mach, pressure, and temperature at every station from injector face to exit lip — watch pressure collapse and speed rise through the throat. The fourth chart records thrust during a firing, like a test stand.',
+    body: 'Mach, pressure, and temperature at every station from injector face to exit lip. Watch pressure collapse and speed rise through the throat. The fourth chart records thrust during a firing, like a test stand.',
   },
   {
     target: '[data-tour="fire"]',
     title: 'Light it',
-    body: 'FIRE runs a static-fire sequence: the valve ramps, the chamber fills, a shock sweeps out of the nozzle, and thrust holds until cutoff. Press it as soon as this tour closes.',
+    body: 'Fire runs a static-fire sequence: the valve ramps, the chamber fills, a shock sweeps out of the nozzle, and thrust holds until cutoff. Press it as soon as this tour closes.',
   },
 ];
 
 export const STUDIO_STEPS: TourStep[] = [
   {
     target: null,
-    title: 'OpenRPL Flowfield Studio',
+    title: 'OpenRPL Studio',
     body: 'A 2D axisymmetric CFD workbench for rocket nozzles and plumes. You define a case on the left, the solver runs in the background, and the flowfield, diagnostics, and verification against quasi-1D theory update live. This tour takes a minute.',
   },
   {
     target: '[data-tour="setup"]',
     title: 'Case setup',
-    body: 'Six modules define the run: propellant and operating point, sizing, nozzle contour (Rao bell, conical, or your own spline), mesh, boundary conditions, and solver settings. With auto-run on, any change restarts the solve; the throttle slider drives the running solver live.',
+    body: 'Six sections define the run: propellant and operating point, sizing, nozzle contour (Rao bell, conical, or your own spline), mesh, boundary conditions, and solver settings. With auto-run on, any change restarts the solve; the throttle slider drives the running solver live.',
   },
   {
     target: '[data-tour="vbar"]',
-    title: 'Viewer controls',
-    body: 'Pick any of 13 fields (density with the ShockXRay colormap and schlieren show shocks best), colormaps and log scales, overlays like the sonic line and streamlines, and tools: PROBE places point probes, LINE samples a profile between two clicks. EXPORT saves PNG, video, VTK for ParaView, CSV, projects, and DXF.',
+    title: 'What the window shows',
+    body: 'Pick any of 13 fields (density with the ShockXRay colormap and schlieren show shocks best), colormaps and log scales, and overlays like the sonic line and streamlines. Export saves PNG, video, VTK for ParaView, CSV, projects, and DXF.',
+  },
+  {
+    target: '[data-tour="tools"]',
+    title: 'Tools',
+    body: 'Probe places points that record pressure, Mach and temperature over time. Line samples a profile between two clicks. The rest frame the domain, the nozzle or the plume.',
   },
   {
     target: '[data-tour="stage"]',
@@ -73,12 +78,12 @@ export const STUDIO_STEPS: TourStep[] = [
   {
     target: '[data-tour="playback"]',
     title: 'Playback',
-    body: 'Every run is recorded. Leave LIVE to scrub or replay the startup frame by frame, switch fields on recorded frames, and export the playback as video.',
+    body: 'Every run is recorded. Leave Live to scrub or replay the startup frame by frame, switch fields on recorded frames, and export the playback as video.',
   },
   {
     target: '[data-tour="results"]',
-    title: 'Results and diagnostics',
-    body: 'Thrust and mass flow integrated over the 2D exit plane, compared with quasi-1D theory, plus run status and warnings: separation screening, coarse throat resolution, stale results.',
+    title: 'The solver checks itself',
+    body: 'Each needle compares the 2D flow with quasi-1D theory. They rest at the stop, then swing onto the green band as the engine lights. Below them: warnings about separation, coarse throat resolution and stale results, then run status.',
   },
   {
     target: '[data-tour="dock"]',
@@ -96,7 +101,7 @@ export const STUDIES_STEPS: TourStep[] = [
   {
     target: '[data-tour="study-setup"]',
     title: 'Define the sweep',
-    body: 'Pick the parameter, its range, and how many cases. Each case runs the steady solver until thrust and mass flow stop changing. FAST meshes are fine for comparing plume shapes; several cases solve in parallel on separate CPU cores.',
+    body: 'Pick the parameter, its range, and how many cases. Each case runs the steady solver until thrust and mass flow stop changing. Fast meshes are fine for comparing plume shapes; several cases solve in parallel on separate CPU cores.',
   },
   {
     target: '[data-tour="study-bar"]',
@@ -106,7 +111,7 @@ export const STUDIES_STEPS: TourStep[] = [
   {
     target: '[data-tour="study-gallery"]',
     title: 'Results',
-    body: 'Thumbnails update live while cases run. Below them: thrust and Isp against the swept value, with the quasi-1D prediction dashed for comparison, and a table with separation screening. OPEN loads any case back into the Studio for a closer look.',
+    body: 'Thumbnails update live while cases run. Below them: thrust and Isp against the swept value, with the quasi-1D prediction dashed for comparison, and a table with separation screening. Open in Studio loads any case back for a closer look.',
   },
 ];
 
@@ -123,14 +128,14 @@ export function Tutorial({ onClose, steps = STUDIO_STEPS }: Props) {
     if (!step.target) { setRect(null); return; }
     const el = document.querySelector(step.target);
     if (!el) { setRect(null); return; }
-    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // centred, so a panel footer pinned to the bottom edge cannot cover it
+    const fits = el.getBoundingClientRect().height < window.innerHeight * 0.8;
+    el.scrollIntoView({ block: fits ? 'center' : 'start' });
     const update = () => setRect(el.getBoundingClientRect());
     update();
-    const settle = setTimeout(update, 350); // re-measure after smooth scroll
     window.addEventListener('resize', update);
     window.addEventListener('scroll', update, true);
     return () => {
-      clearTimeout(settle);
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
@@ -146,18 +151,37 @@ export function Tutorial({ onClose, steps = STUDIO_STEPS }: Props) {
     return () => document.removeEventListener('keydown', key);
   }, [i, last, onClose]);
 
-  // Card placement: under the spotlight when there is room, else above; centered otherwise.
-  const cardW = 330, cardH = 190, pad = 14;
-  let cardStyle: React.CSSProperties;
-  if (rect) {
-    const below = rect.bottom + pad + cardH < window.innerHeight;
-    cardStyle = {
-      top: below ? rect.bottom + pad : Math.max(pad, rect.top - pad - cardH),
-      left: Math.min(Math.max(pad, rect.left), window.innerWidth - cardW - pad),
-    };
-  } else {
-    cardStyle = { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' };
-  }
+  // focus moves into the tour, and back to where it was when the tour closes
+  const nextRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    nextRef.current?.focus();
+    return () => before?.focus?.();
+  }, []);
+
+  // Back disappears on the first step; do not drop focus on the page behind
+  useEffect(() => {
+    if (document.activeElement === document.body) nextRef.current?.focus();
+  }, [i]);
+
+  // Card placement: beside the spotlight wherever the card really fits. A target
+  // that fills the screen gets the card over its lower edge.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
+    const { offsetWidth: w, offsetHeight: h } = card;
+    const W = window.innerWidth, H = window.innerHeight, gap = 18, edge = 14;
+    const fit = (v: number, max: number) => Math.min(Math.max(edge, v), Math.max(edge, max - edge));
+    if (!rect) { setPos({ top: fit((H - h) / 2, H - h), left: fit((W - w) / 2, W - w) }); return; }
+    const alongX = fit(rect.left, W - w), alongY = fit(rect.top, H - h);
+    if (rect.bottom + gap + h + edge <= H) setPos({ top: rect.bottom + gap, left: alongX });
+    else if (rect.top - gap - h >= edge) setPos({ top: rect.top - gap - h, left: alongX });
+    else if (rect.right + gap + w + edge <= W) setPos({ top: alongY, left: rect.right + gap });
+    else if (rect.left - gap - w >= edge) setPos({ top: alongY, left: rect.left - gap - w });
+    else setPos({ top: H - h - edge, left: fit(rect.left + (rect.width - w) / 2, W - w) });
+  }, [rect, i]);
 
   return (
     <div className="tour" aria-live="polite">
@@ -172,17 +196,15 @@ export function Tutorial({ onClose, steps = STUDIO_STEPS }: Props) {
       ) : (
         <div className="tour-dim" />
       )}
-      <div className="tour-card" style={cardStyle} role="dialog" aria-label={step.title}>
-        <div className="tour-count">{i + 1} / {TOUR_STEPS.length}</div>
-        <div className="tour-title">{step.title}</div>
-        <div className="tour-body">{step.body}</div>
+      <div className="tour-card" ref={cardRef} style={pos ?? { opacity: 0 }} role="dialog" aria-label={step.title}>
+        <h2 className="tour-title">{step.title}</h2>
+        <p className="tour-body">{step.body}</p>
         <div className="tour-nav">
-          <button className="tour-skip" onClick={onClose}>Skip tour</button>
-          <span style={{ flex: 1 }} />
-          {i > 0 && <button onClick={() => setI(i - 1)}>Back</button>}
-          {last
-            ? <button className="tour-next" onClick={onClose}>Done</button>
-            : <button className="tour-next" onClick={() => setI(i + 1)}>Next</button>}
+          <span className="tour-count">{i + 1} of {TOUR_STEPS.length}</span>
+          <span className="spacer" />
+          {!last && <button className="chip" onClick={onClose}>Skip tour</button>}
+          {i > 0 && <button className="chip" onClick={() => setI(i - 1)}>Back</button>}
+          <button ref={nextRef} className="chip on" onClick={last ? onClose : () => setI(i + 1)}>{last ? 'Done' : 'Next'}</button>
         </div>
       </div>
     </div>

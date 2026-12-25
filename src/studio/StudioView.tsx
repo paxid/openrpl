@@ -12,7 +12,7 @@ import { Recorder } from './recorder';
 import { Viewer, type DisplayState, type Tool, type ViewerHandle } from './viewer/Viewer';
 import type { View } from './viewer/fieldRenderer';
 import { SetupPanel } from './SetupPanel';
-import { ViewerToolbar, type FitTarget } from './ViewerToolbar';
+import { ToolRail, ViewerToolbar, type FitTarget } from './ViewerToolbar';
 import { PlaybackStrip, type Playback } from './PlaybackStrip';
 import { ResultsRail, type StudioStatus } from './ResultsRail';
 import { AnalysisDock, sampleProbes, type ProbeTrack } from './analysis/AnalysisDock';
@@ -29,7 +29,8 @@ type Patch = (fn: (c: CaseSpec) => CaseSpec) => void;
 
 const DISPLAY_KEY = 'openrpl-display-v1';
 const PREFS_KEY = 'openrpl-studio-prefs-v1';
-const PROBE_COLORS = ['#58a6ff', '#3fb950', '#f85149', '#e3b341', '#a371f7', '#ffa02e'];
+// one set that reads on the dark window and on the charts in both themes
+const PROBE_COLORS = ['#2f86cc', '#cc6f12', '#2a9470', '#a866d6', '#d6517a', '#8a8000'];
 
 const DEFAULT_DISPLAY: DisplayState = {
   field: 'mach', colormap: 'turbo', scale: 'linear', rangeMode: 'auto', locked: null, smooth: true,
@@ -69,6 +70,7 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
   const snaps = useRef<Snapshot[]>([]);
   const snapSlot = useRef(0);
   const cRef = useRef(c); cRef.current = c;
+  const clickedRef = useRef<Element | null>(null); // last control pressed with a pointer
 
   const [display, setDisplayState] = useState<DisplayState>(() => {
     const d = load(DISPLAY_KEY, DEFAULT_DISPLAY);
@@ -277,10 +279,16 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
   };
 
   useEffect(() => {
+    const onPointer = (e: PointerEvent) => { clickedRef.current = (e.target as Element).closest?.('button, a') ?? null; };
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement).tagName;
+      if (e.key === 'Tab') clickedRef.current = null;
+      const el = e.target as HTMLElement;
+      const tag = el.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey) return;
+      if (document.querySelector('dialog[open], .tour')) return;
       if (e.key === ' ') {
+        // a control reached with Tab keeps its own Space; one that was clicked does not
+        if ((tag === 'BUTTON' || tag === 'A') && el !== clickedRef.current) return;
         e.preventDefault();
         if (rt.meta?.status === 'running') rt.setRunning(false);
         else if (rt.meta && rt.meta.status === 'paused') rt.setRunning(true);
@@ -290,8 +298,12 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
       else if (e.key === 'Escape') { setTool('pan'); setPresentation(false); }
       else if (e.key === 'f' || e.key === 'F') setView(null);
     };
+    window.addEventListener('pointerdown', onPointer, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [rt, startRun]);
 
   // --- exports ------------------------------------------------------------------
@@ -340,19 +352,19 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
   // --- HUD and messages --------------------------------------------------------
   const def = fieldDef(display.field);
   const hud = frame ? {
-    clock: c.solver.mode === 'transient' ? `t = ${fmtTime(frame.t, prefs.unit)}` : `iteration ${frame.steps.toLocaleString()}`,
-    sub: `${def.label.toUpperCase()} · ${meta?.backend?.toUpperCase() ?? ''} · ${(frame.mesh.nx * frame.mesh.ny / 1000).toFixed(1)}k CELLS${latest?.stepsPerSec ? ` · ${latest.stepsPerSec.toFixed(0)} STEPS/S` : ''}${pb.live ? '' : ' · PLAYBACK'}`,
+    clock: c.solver.mode === 'transient' ? fmtTime(frame.t, prefs.unit) : `iteration ${frame.steps.toLocaleString()}`,
+    sub: [def.label, `${(frame.mesh.nx * frame.mesh.ny / 1000).toFixed(1)}k cells`, latest?.stepsPerSec ? `${latest.stepsPerSec.toFixed(0)} steps/s` : '', pb.live ? '' : 'playback'].filter(Boolean).join(', '),
   } : null;
   let message: string | undefined;
   let messageKind: 'info' | 'bad' = 'info';
-  if (!resolved.geometry.ok) { message = `Invalid geometry — ${resolved.geometry.error}`; messageKind = 'bad'; }
-  else if (meta?.status === 'error') { message = `Solver error — ${meta.error}`; messageKind = 'bad'; }
-  else if (!meta) message = prefs.autoRun ? 'Starting solver…' : 'Press RUN (or space) to start the solver.';
+  if (!resolved.geometry.ok) { message = `Invalid geometry: ${resolved.geometry.error}`; messageKind = 'bad'; }
+  else if (meta?.status === 'error') { message = `Solver error: ${meta.error}`; messageKind = 'bad'; }
+  else if (!meta) message = prefs.autoRun ? 'Starting solver…' : 'Press Run, or the space bar, to start the solver.';
   else if (!frame) message = 'Initializing solver…';
 
   const banner = stale && !prefs.autoRun ? (
-    <div className="stale-banner">RESULTS STALE — the case changed since this run
-      <button onClick={() => startRun(true)}>RE-RUN</button></div>
+    <div className="stale-banner" role="status">The case changed since this run.
+      <button className="chip" onClick={() => startRun(true)}>Run again</button></div>
   ) : undefined;
 
   return (
@@ -365,10 +377,10 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
           setSpeed: (s) => { setPrefs({ speed: s }); rt.setSpeed(s); },
         }} />
       <section className="viewer" ref={viewerBox} aria-label="Flowfield viewer">
-        <ViewerToolbar display={display} setDisplay={setDisplay} tool={tool} setTool={setTool}
-          onFit={onFit} onZoom={(f) => handle.current?.zoom(f)} presentation={presentation}
+        <ViewerToolbar display={display} setDisplay={setDisplay} presentation={presentation}
           setPresentation={setPresentation} onFullscreen={onFullscreen} exports={exports}
           canSequence={recorder.frames.length > 1 && !busy} busy={busy} rangeShown={rangeShown} />
+        <ToolRail tool={tool} setTool={setTool} onFit={onFit} onZoom={(f) => handle.current?.zoom(f)} />
         <Viewer mesh={frame?.mesh ?? mesh} frame={frame} display={display} view={view} setView={setView}
           tool={tool} probes={probes.current} onProbe={onProbe} line={line} onLine={(a, b) => setLine([a, b])}
           hud={hud} message={message} messageKind={messageKind} banner={banner} body={c.mesh.body}

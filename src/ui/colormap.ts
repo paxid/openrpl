@@ -40,6 +40,16 @@ export function inferno(t: number): string {
   return `rgb(${r},${g},${b})`;
 }
 
+/** Mach number mapped to the top of the engine-section colour scale. */
+export const MACH_SCALE_MAX = 5;
+
+/**
+ * Engine-section colour for a position on the 0..MACH_SCALE_MAX scale, t in [0,1].
+ * Starts at inferno's violet, not its black, so slow chamber gas still reads
+ * against the dark window.
+ */
+export const sectionColor = (t: number): string => inferno(0.17 + 0.83 * Math.max(0, Math.min(1, t)));
+
 // Diverging pressure palette: rarefaction (blue) <- ambient neutral -> compression
 // (amber/cream). Ambient sits at t=0.5 on a calm slate-navy, so quiescent regions
 // read as background and shock cells pop as warm/cool bands instead of harsh

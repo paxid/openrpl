@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { useSize } from '../../ui/useSize';
 
 export interface Series {
   label: string;
@@ -19,6 +20,7 @@ function niceTicks(a: number, b: number, n = 5): number[] {
 }
 
 const defaultFmt = (v: number) => {
+  if (v === 0) return '0';
   const a = Math.abs(v);
   if (a !== 0 && (a < 1e-3 || a >= 1e6)) return v.toExponential(1);
   return a >= 100 ? v.toFixed(0) : a >= 1 ? v.toFixed(2).replace(/\.?0+$/, '') : v.toPrecision(2);
@@ -32,20 +34,8 @@ export function Chart(
     xFmt?(v: number): string; yFmt?(v: number): string; empty?: string;
   },
 ) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 400, h: 160 });
+  const { ref, w, h } = useSize<HTMLDivElement>(120, 100);
   const [hover, setHover] = useState<number | null>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const r = el.getBoundingClientRect();
-      setSize({ w: Math.max(120, r.width), h: Math.max(100, r.height) });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   const ty = (v: number) => (logY ? Math.log10(Math.max(v, 1e-300)) : v);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -63,8 +53,7 @@ export function Chart(
   const pad = (y1 - y0) * 0.06;
   y0 -= pad; y1 += pad;
 
-  const L = 54, R = 10, T = 8, B = 26;
-  const { w, h } = size;
+  const L = 52, R = 14, T = 24, B = 24;
   const X = (x: number) => L + ((x - x0) / (x1 - x0)) * (w - L - R);
   const Y = (y: number) => h - B - ((y - y0) / (y1 - y0)) * (h - T - B);
 
@@ -85,7 +74,7 @@ export function Chart(
 
   return (
     <div className="chart" ref={ref}>
-      <svg width={w} height={h}
+      <svg width={w} height={h} role="img" aria-label={`${yLabel} against ${xLabel}`}
         onPointerMove={(e) => {
           const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
           const xx = e.clientX - r.left;
@@ -95,14 +84,14 @@ export function Chart(
         {yt.map((v) => (
           <g key={`y${v}`}>
             <line className="grid" x1={L} x2={w - R} y1={Y(v)} y2={Y(v)} />
-            <text className="axis" x={L - 6} y={Y(v) + 3} textAnchor="end">{logY ? `1e${v.toFixed(0)}` : yFmt(v)}</text>
+            <text className="axis" x={L - 6} y={Y(v) + 4} textAnchor="end">{!logY ? yFmt(v) : Number.isInteger(v) ? `1e${v}` : yFmt(10 ** v)}</text>
           </g>
         ))}
         {xt.map((v) => (
-          <text key={`x${v}`} className="axis" x={X(v)} y={h - B + 13} textAnchor="middle">{xFmt(v)}</text>
+          <text key={`x${v}`} className="axis" x={X(v)} y={h - 7} textAnchor="middle">{xFmt(v)}</text>
         ))}
-        <text className="axis" x={w - R} y={h - 3} textAnchor="end">{xLabel}</text>
-        <text className="axis" x={4} y={T + 2} dominantBaseline="hanging">{yLabel}</text>
+        <text className="axis" x={w - R} y={14} textAnchor="end">against {xLabel}</text>
+        <text className="axis name" x={8} y={14}>{yLabel}</text>
         {series.map((s) => {
           let d = '';
           let pen = false;
@@ -112,27 +101,29 @@ export function Chart(
             d += `${pen ? 'L' : 'M'}${X(s.x[i]).toFixed(1)},${Y(y).toFixed(1)}`;
             pen = true;
           }
-          return <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth={1.5} strokeDasharray={s.dash} />;
+          return <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeDasharray={s.dash} />;
         })}
-        {hover !== null && <line x1={hover} x2={hover} y1={T} y2={h - B} stroke="rgba(220,227,245,0.35)" />}
+        {hover !== null && <line x1={hover} x2={hover} y1={T} y2={h - B} className="cursor" />}
       </svg>
-      {!has && empty && <div className="stage-msg">{empty}</div>}
+      {!has && empty && <div className="chart-empty">{empty}</div>}
       {hoverX !== null && (
-        <div className="readout-tip" style={{ left: Math.min(hover! , w - 170), top: 4 }}>
-          {xFmt(hoverX)} · {series.map((s) => {
+        <div className="chart-tip" style={{ left: Math.min(hover! + 10, w - 180) }}>
+          <div>{xLabel} {xFmt(hoverX)}</div>
+          {series.map((s) => {
             const v = valueAt(s, hoverX);
-            return v === null || !Number.isFinite(v) ? null : `${s.label} ${yFmt(v)}`;
-          }).filter(Boolean).join(' · ')}
+            return v === null || !Number.isFinite(v) ? null
+              : <div key={s.label}><i style={{ background: s.color }} /><strong>{yFmt(v)}</strong> {s.label}</div>;
+          })}
         </div>
       )}
     </div>
   );
 }
 
-export function ChartLegend({ series }: { series: { label: string; color: string }[] }) {
+export function ChartLegend({ series }: { series: { label: string; color: string; dash?: string }[] }) {
   return (
     <div className="chart-legend">
-      {series.map((s) => <span key={s.label} style={{ ['--c' as string]: s.color }}>{s.label}</span>)}
+      {series.map((s) => <span key={s.label} className={s.dash ? 'dash' : undefined} style={{ ['--c' as string]: s.color }}>{s.label}</span>)}
     </div>
   );
 }

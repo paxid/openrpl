@@ -1,13 +1,14 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { NumberField } from '../ui/NumberField';
 import { InfoTip } from '../ui/InfoTip';
+import { Icon } from '../ui/Icon';
 
 const openKey = (id: string) => `openrpl-sec-${id}`;
 
 /** Accordion section; remembers whether it was open. */
 export function Section(
-  { id, num, title, meta, defaultOpen = false, children }:
-  { id: string; num: string; title: string; meta?: ReactNode; defaultOpen?: boolean; children: ReactNode },
+  { id, title, meta, defaultOpen = false, children }:
+  { id: string; title: string; meta?: ReactNode; defaultOpen?: boolean; children: ReactNode },
 ) {
   const [open, setOpen] = useState<boolean>(() => {
     try {
@@ -23,12 +24,13 @@ export function Section(
   };
   return (
     <div className={`sec${open ? ' open' : ''}`}>
-      <button className="sec-head" onClick={toggle} aria-expanded={open}>
-        <span className="sec-num">{num}</span>
-        <span className="sec-title">{title}</span>
-        {meta !== undefined && <span className="sec-meta">{meta}</span>}
-        <span className="sec-caret">▶</span>
-      </button>
+      <h2 className="sec-h">
+        <button className="sec-head" onClick={toggle} aria-expanded={open}>
+          <Icon name="chevron" />
+          <span className="sec-title">{title}</span>
+          {meta !== undefined && <span className="sec-meta">{meta}</span>}
+        </button>
+      </h2>
       {open && <div className="sec-body">{children}</div>}
     </div>
   );
@@ -56,12 +58,13 @@ export function Num(
     scale?: number; onCommit(v: number): void; tip?: string;
   },
 ) {
+  const id = useId();
   const round = (v: number) => Number((v * scale).toPrecision(6));
   return (
     <div className="row">
-      <label>{label}{tip && <InfoTip text={tip} />}</label>
-      <span>
-        <NumberField aria-label={label} value={round(value)} min={min * scale} max={max * scale}
+      <span className="lbl"><label htmlFor={id}>{label}</label>{tip && <InfoTip label={label} text={tip} />}</span>
+      <span className="entry">
+        <NumberField id={id} value={round(value)} min={min * scale} max={max * scale}
           step={step} onCommit={(v) => onCommit(v / scale)} />
         {unit && <span className="unit">{unit}</span>}
       </span>
@@ -79,10 +82,11 @@ export function SliderRow(
   return (
     <div className="slider-row">
       <div className="row">
-        <span className="lbl">{label}{tip && <InfoTip text={tip} />}</span>
+        <span className="lbl">{label}{tip && <InfoTip label={label} text={tip} />}</span>
         <span className="val">{display}</span>
       </div>
       <input type="range" min={min} max={max} step={step} value={value} aria-label={label}
+        aria-valuetext={typeof display === 'string' ? display : undefined}
         onChange={(e) => onChange(Number(e.target.value))} />
     </div>
   );
@@ -96,6 +100,40 @@ export function Toggle(
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
+  );
+}
+
+/** Full-scale deflection of a theory meter. */
+const METER_SPAN = 0.1;
+
+/**
+ * Panel meter for the solver's self-check: centre is quasi-1D theory, the band
+ * is the tolerance the verification table uses, the needle is the 2D result.
+ * Beyond ±10 % the needle rests against the stop.
+ */
+export function Meter(
+  { label, value, theory, format, tol, hero = false }:
+  { label: string; value: number | null; theory: number | null; format(v: number): string; tol: number; hero?: boolean },
+) {
+  const dev = value !== null && theory ? value / theory - 1 : NaN;
+  const known = Number.isFinite(dev);
+  const at = Math.max(-1, Math.min(1, dev / METER_SPAN));
+  const state = !known ? 'off' : Math.abs(dev) <= tol ? 'in' : 'out';
+  return (
+    <div className={`meter ${state}${hero ? ' hero' : ''}`}>
+      <div className="meter-head">
+        <span className="meter-label">{label}</span>
+        <span className="meter-value">{value === null ? '—' : format(value)}</span>
+      </div>
+      <div className="meter-scale" aria-hidden="true">
+        <span className="meter-band" style={{ left: `${50 - (tol / METER_SPAN) * 50}%`, right: `${50 - (tol / METER_SPAN) * 50}%` }} />
+        {known && <span className="meter-needle" style={{ transform: `translateX(${at * 50}%)` }}><i /></span>}
+      </div>
+      <div className="meter-foot">
+        <span>Theory {theory === null ? '—' : format(theory)}</span>
+        <span className="meter-dev">{known ? `${dev > 0 ? '+' : ''}${(dev * 100).toFixed(Math.abs(dev) < 0.1 ? 2 : 0)} %` : 'No reading'}</span>
+      </div>
+    </div>
   );
 }
 

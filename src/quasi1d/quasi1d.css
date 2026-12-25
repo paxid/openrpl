@@ -1,0 +1,77 @@
+/* Quasi-1D: the engine in section behind the window, strip charts below. */
+.quasi1d { display: grid; height: 100%; min-height: 0; grid-template-columns: 312px minmax(0, 1fr) 288px; }
+.fire-btn { min-height: 44px; width: 100%; font: 700 16px/1 var(--legend); }
+.setup-foot .slider-row { margin: 0; }
+
+.q1d-main { display: grid; grid-template-rows: minmax(0, 1fr) 200px; min-width: 0; min-height: 0; }
+.q1d-window { position: relative; min-height: 0; margin: 12px; overflow: hidden; background: var(--window); border-radius: 10px; }
+.q1d-window::after { content: ''; position: absolute; inset: 0; border-radius: 10px; pointer-events: none;
+  border: 2px solid var(--plate); box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.45); }
+:root[data-theme='dark'] .q1d-window::after { border-color: #0b1412; }
+.geometry-frame { position: absolute; inset: 0; }
+.geometry-canvas { display: block; touch-action: none; user-select: none; }
+.ctl-pt { fill: var(--window); stroke: #e4eee7; stroke-width: 2; cursor: grab; }
+.ctl-pt.held { fill: var(--run); stroke: var(--run); cursor: grabbing; }
+.ctl-pt:focus-visible { outline: none; fill: var(--run); stroke: #fff; stroke-width: 3; }
+.geometry-canvas text { font-family: var(--sans); }
+.throat-mark line { stroke: var(--run); stroke-width: 1.5; stroke-opacity: 0.8; }
+.throat-mark text { fill: var(--run); font-size: 12px; }
+.q1d-note { position: absolute; left: 16px; top: 14px; max-width: calc(100% - 32px); padding: 6px 11px; pointer-events: none;
+  background: rgba(16, 28, 25, 0.82); color: var(--window-ink); border-radius: 4px; }
+/* a banner, not a cover: the handles stay reachable so the wall can be dragged back */
+.geo-error { position: absolute; left: 16px; right: 16px; top: 14px; padding: 8px 12px; pointer-events: none;
+  background: #5c1610; color: #ffe3de; border-radius: 4px; }
+.broken-wall { fill: none; stroke: #ff8a7a; stroke-width: 1.5; stroke-dasharray: 6 4; }
+
+.charts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 10px 12px 12px;
+  background: var(--face); border-top: 1px solid var(--line); }
+.strip { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; min-width: 0; min-height: 0; }
+.strip-head { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+.strip-head span { font: 600 13px/1.3 var(--legend); overflow: hidden; text-overflow: ellipsis; }
+.strip-head strong { font-weight: 400; }
+.strip-plot { position: relative; min-height: 0; overflow: hidden; background: var(--field); border-radius: 5px; }
+.strip-plot svg { position: absolute; inset: 0; display: block; cursor: crosshair; }
+.strip-plot .axis { fill: var(--muted); font: 11px var(--sans); }
+
+.headline { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.headline span { font: 600 16px/1.2 var(--legend); }
+.headline strong { font-size: 30px; line-height: 1.1; letter-spacing: -0.01em; white-space: nowrap; }
+.headline.small span { font-size: 13px; }
+.headline.small strong { font-size: 18px; font-weight: 400; }
+
+@media (max-width: 1280px) { .quasi1d { grid-template-columns: 288px minmax(0, 1fr) 250px; } }
+@media (max-width: 1100px) { .q1d-main { grid-template-rows: minmax(0, 1fr) 300px; } .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1000px) {
+  .quasi1d { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "results" "setup" "foot"; }
+  .q1d-main { grid-area: main; grid-template-rows: 46vh 320px; }
+  .quasi1d > .results { grid-area: results; border-left: 0; }
+  .quasi1d > .setup { display: contents; }
+  .quasi1d .setup-scroll { grid-area: setup; overflow: visible; border-top: 1px solid var(--line); }
+  .quasi1d .setup-foot { grid-area: foot; position: sticky; bottom: 0; z-index: 20;
+    grid-template-columns: minmax(0, 1fr) minmax(120px, 0.6fr); align-items: center; gap: 16px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* gas convecting through a steady envelope: one tile per loop, so no seam */
+  @keyframes exhaust-flow-core { to { transform: translateX(240px); } }
+  @keyframes exhaust-flow-wide { to { transform: translateX(384px); } }
+  .exhaust-flow.core { animation: exhaust-flow-core 0.55s linear infinite; }
+  .exhaust-flow.wide { animation: exhaust-flow-wide 1.6s linear infinite; }
+  .geometry-canvas.firing .exhaust-flow.core { animation-duration: 0.32s; }
+  .geometry-canvas.firing .exhaust-flow.wide { animation-duration: 0.95s; }
+
+  /* Mach disks are standing shocks: they hold position and flicker irregularly */
+  @keyframes disk-flicker {
+    0%, 100% { opacity: 0.70; } 17% { opacity: 0.64; } 31% { opacity: 0.73; }
+    52% { opacity: 0.66; } 68% { opacity: 0.72; } 84% { opacity: 0.63; }
+  }
+  .diamond-core { animation: disk-flicker 0.9s linear infinite; }
+  .geometry-canvas.firing .diamond-core { animation-duration: 0.45s; }
+
+  @keyframes rumble {
+    0%, 100% { transform: translate(0, 0); }
+    20% { transform: translate(0.9px, -0.7px); } 40% { transform: translate(-0.8px, 0.5px); }
+    60% { transform: translate(0.6px, 0.8px); } 80% { transform: translate(-0.5px, -0.6px); }
+  }
+  .rumble { animation: rumble 100ms linear infinite; }
+}

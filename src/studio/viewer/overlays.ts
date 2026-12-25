@@ -14,23 +14,26 @@ export function worldAt(vt: VT, x: number, y: number): [number, number] {
 
 const node = (m: Mesh, i: number, j: number) => m.RN[i * (m.ny + 1) + j];
 
+const BODY_FILL = '#33453f';
+const CANVAS_FONT = '11px B612, "Panel Greek", system-ui, sans-serif';
+
 let hatch: CanvasPattern | null = null;
 function bodyPattern(ctx: CanvasRenderingContext2D): CanvasPattern | string {
   if (hatch) return hatch;
   const t = document.createElement('canvas');
   t.width = 10; t.height = 10;
   const g = t.getContext('2d');
-  if (!g) return '#2a3352';
-  g.fillStyle = '#2a3352';
+  if (!g) return BODY_FILL;
+  g.fillStyle = BODY_FILL;
   g.fillRect(0, 0, 10, 10);
-  g.strokeStyle = 'rgba(139, 150, 181, 0.45)';
+  g.strokeStyle = 'rgba(169, 189, 178, 0.35)';
   g.beginPath();
   g.moveTo(-1, 11); g.lineTo(11, -1);
   g.moveTo(-1, 1); g.lineTo(1, -1);
   g.moveTo(9, 11); g.lineTo(11, 9);
   g.stroke();
   hatch = ctx.createPattern(t, 'repeat');
-  return hatch ?? '#2a3352';
+  return hatch ?? BODY_FILL;
 }
 
 /** Engine body (section-hatched) and the exact wall line, both half-planes. */
@@ -56,7 +59,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, vt: VT, m: Mesh, body: '
     ctx.closePath();
     ctx.fill();
   }
-  ctx.strokeStyle = '#c3cbe2';
+  ctx.strokeStyle = '#d5e2d9';
   ctx.lineWidth = 1.6;
   ctx.lineJoin = 'round';
   for (const s of [1, -1]) {
@@ -70,7 +73,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, vt: VT, m: Mesh, body: '
     ctx.stroke();
   }
   // injector face
-  ctx.strokeStyle = 'rgba(195, 203, 226, 0.6)';
+  ctx.strokeStyle = 'rgba(213, 226, 217, 0.6)';
   ctx.beginPath();
   ctx.moveTo(px(vt, m.zf[0]), py(vt, node(m, 0, J)));
   ctx.lineTo(px(vt, m.zf[0]), py(vt, -node(m, 0, J)));
@@ -80,7 +83,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, vt: VT, m: Mesh, body: '
 
 export function drawAxis(ctx: CanvasRenderingContext2D, vt: VT): void {
   ctx.save();
-  ctx.strokeStyle = 'rgba(160, 170, 200, 0.45)';
+  ctx.strokeStyle = 'rgba(213, 226, 217, 0.4)';
   ctx.lineWidth = 1;
   ctx.setLineDash([16, 6, 3, 6]);
   ctx.beginPath();
@@ -274,17 +277,17 @@ export interface ProbeMark { z: number; r: number; label: string; color: string 
 
 export function drawProbes(ctx: CanvasRenderingContext2D, vt: VT, probes: ProbeMark[]): void {
   ctx.save();
-  ctx.font = '10px ui-monospace, "SF Mono", Consolas, monospace';
+  ctx.font = CANVAS_FONT;
   for (const p of probes) {
     const x = px(vt, p.z), y = py(vt, p.r);
-    ctx.strokeStyle = '#0b0e1a';
+    ctx.strokeStyle = '#101c19';
     ctx.fillStyle = p.color;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(x, y, 5, 0, 2 * Math.PI);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#e8edf9';
+    ctx.fillStyle = '#ffffff';
     ctx.fillText(p.label, x + 8, y - 6);
   }
   ctx.restore();
@@ -318,24 +321,26 @@ export function drawLegend(
 ): void {
   const pad = W < 640 ? 12 : 20;
   const barW = Math.min(200, W * 0.3), barH = 8;
-  const bx = pad, by = H - 30;
+  const bx = pad, by = H - 34;
   ctx.save();
-  ctx.fillStyle = 'rgba(8, 12, 25, 0.78)';
-  ctx.fillRect(bx - 8, by - 22, barW + 16, 46);
+  ctx.fillStyle = 'rgba(16, 28, 25, 0.82)';
+  ctx.beginPath();
+  ctx.roundRect(bx - 10, by - 25, barW + 20, 54, 4);
+  ctx.fill();
   for (let x = 0; x < barW; x++) {
     const li = Math.round((x / (barW - 1)) * 255) * 3;
     ctx.fillStyle = `rgb(${lut[li]},${lut[li + 1]},${lut[li + 2]})`;
     ctx.fillRect(bx + x, by, 1.5, barH);
   }
-  ctx.font = '9px ui-monospace, "SF Mono", Consolas, monospace';
-  ctx.fillStyle = '#9aa5c4';
+  ctx.font = CANVAS_FONT;
+  ctx.fillStyle = '#e4eee7';
   ctx.textAlign = 'left';
-  ctx.fillText(title, bx, by - 8);
-  ctx.fillText(ticks[0], bx, by + barH + 12);
+  ctx.fillText(title, bx, by - 9);
+  ctx.fillText(ticks[0], bx, by + barH + 14);
   ctx.textAlign = 'center';
-  ctx.fillText(ticks[1], bx + barW / 2, by + barH + 12);
+  ctx.fillText(ticks[1], bx + barW / 2, by + barH + 14);
   ctx.textAlign = 'right';
-  ctx.fillText(ticks[2], bx + barW, by + barH + 12);
+  ctx.fillText(ticks[2], bx + barW, by + barH + 14);
   ctx.restore();
 }
 
@@ -347,13 +352,13 @@ export function drawScaleBar(ctx: CanvasRenderingContext2D, vt: VT): void {
   const w = (len / vt.span) * vt.W;
   const x1 = vt.W - 24, x0 = x1 - w, y = vt.H - 22;
   ctx.save();
-  ctx.strokeStyle = '#c3cbe2';
+  ctx.strokeStyle = '#d5e2d9';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(x0, y - 4); ctx.lineTo(x0, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y - 4);
   ctx.stroke();
-  ctx.font = '10px ui-monospace, "SF Mono", Consolas, monospace';
-  ctx.fillStyle = '#c3cbe2';
+  ctx.font = CANVAS_FONT;
+  ctx.fillStyle = '#d5e2d9';
   ctx.textAlign = 'center';
   ctx.fillText(len >= 1 ? `${len.toFixed(0)} m` : `${(len * 1000).toFixed(0)} mm`, (x0 + x1) / 2, y - 7);
   ctx.restore();
