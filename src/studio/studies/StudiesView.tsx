@@ -46,6 +46,9 @@ const STATUS_TEXT: Record<StudyJob['status'], string> = {
 const tick = (v: number, r: [number, number]) =>
   Math.abs(v) < 1e-4 * Math.max(Math.abs(r[0]), Math.abs(r[1])) ? '0' : fmt(v, 3);
 
+/** A case that blew up numerically finishes with no usable thrust. */
+const diverged = (job: StudyJob) => !!job.row && !Number.isFinite(job.row.thrust2D);
+
 const STOP_TEXT = { plateau: 'thrust plateau', converged: 'residual converged', 'max-iters': 'iteration cap', stopped: 'stopped' };
 
 export function StudiesView(
@@ -164,7 +167,7 @@ export function StudiesView(
     g.fillStyle = '#12302a'; g.font = SHEET_TITLE;
     g.fillText(`OpenRPL ${studyParam(ranSpec.param).label.toLowerCase()} study`, pad, 28);
     g.fillStyle = '#3f5b54'; g.font = SHEET_FONT;
-    g.fillText(`${c.name}, ${fieldDef(style.field).label.toLowerCase()}, ${new Date().toLocaleString()}`, pad, 48);
+    g.fillText(`${c.name}, ${fieldDef(style.field).label}, ${new Date().toLocaleString()}`, pad, 48);
     const all = jobs.map((j) => runner.liveState(j)).filter((s): s is FlowState => !!s);
     const r = sharedScale ? sharedRange(all, style) : null;
     const tmp = document.createElement('canvas');
@@ -177,7 +180,7 @@ export function StudiesView(
       g.fillText(job.sc.label, x, y + th + 17);
       g.fillStyle = '#3f5b54'; g.font = SHEET_FONT;
       const row = job.row;
-      g.fillText(row ? `F ${fmtF(row.thrust2D)} (1D ${fmtF(row.thrust1D)}), Isp ${fmt(row.isp2D, 3)} s${row.sep1D || row.sep2D ? ', separation risk' : ''}` : STATUS_TEXT[job.status],
+      g.fillText(diverged(job) ? 'Diverged, no result' : row ? `F ${fmtF(row.thrust2D)} (1D ${fmtF(row.thrust1D)}), Isp ${fmt(row.isp2D, 3)} s${row.sep1D || row.sep2D ? ', separation risk' : ''}` : STATUS_TEXT[job.status],
         x, y + th + 32);
     });
     // colour bar
@@ -186,7 +189,7 @@ export function StudiesView(
     g.fillStyle = '#3f5b54'; g.font = SHEET_FONT;
     const d = fieldDef(style.field);
     g.fillText(r ? tick(r[0], r) : 'per-case range', pad, by + 24);
-    g.textAlign = 'right'; g.fillText(r ? `${tick(r[1], r)} ${d.unit}` : '', pad + bw, by + 24);
+    g.textAlign = 'right'; g.fillText(r ? `${tick(r[1], r)} ${d.unit}`.trim() : '', pad + bw, by + 24);
     g.textAlign = 'left'; g.fillText(`${d.label}${style.scale === 'log' ? ' (log)' : ''}`, pad + bw + 14, by + 9);
     out.toBlob((b) => b && downloadBlob(b, `openrpl-study-${ranSpec.param}-${timestampSlug()}.png`), 'image/png');
   };
@@ -253,7 +256,7 @@ export function StudiesView(
 
           <h2 className="subhead">Base case</h2>
           <div className="kv">
-            <span className="k">Case</span><span className="v">{c.name}</span>
+            <span className="k">Case</span><span className="v">{c.name || 'Untitled case'}</span>
             <span className="k">Chamber</span><span className="v">{fmtP(c.operating.P0 * c.operating.throttle)}</span>
             <span className="k">Ambient</span><span className="v">{c.operating.Pa === 0 ? 'Vacuum' : fmtP(c.operating.Pa)}</span>
             <span className="k">ε</span><span className="v">{fmt(c.geometry.expansionRatio, 3)}</span>
@@ -267,6 +270,7 @@ export function StudiesView(
           </div>
           {total > 0 && (
             <>
+              <span className="sr-only" role="status">{active ? `${finished} of ${total} cases finished` : 'Study finished'}</span>
               <progress className="study-progress" value={finished} max={total} aria-label="Study progress" />
               <div className="note">
                 {finished} of {total} cases, {elapsed.toFixed(0)} s{active ? '' : ', finished'}
@@ -314,17 +318,20 @@ export function StudiesView(
                 {jobs.map((job) => (
                   <figure key={`${startedAt}-${job.sc.index}`} className={`study-card ${job.status}`}>
                     <canvas ref={(el) => { if (el) canvases.current.set(job.sc.index, el); else canvases.current.delete(job.sc.index); }}
-                      style={{ aspectRatio: `${1 / THUMB_ASPECT}` }} />
+                      role="img" aria-label={`${fd.label} for ${job.sc.label}`} style={{ aspectRatio: `${1 / THUMB_ASPECT}` }} />
                     <figcaption>
                       <div className="study-card-head">
                         <span className="study-card-label">{job.sc.label}</span>
                         {job.row && (job.row.sep1D || job.row.sep2D) && <span className="study-flag" title="Wall pressure falls below a separation criterion">Separation risk</span>}
-                        {job.row?.stop === 'max-iters' && <span className="study-flag bad" title="Hit the iteration cap before thrust and mass flow settled. Raise Max iterations.">Unsettled</span>}
+                        {diverged(job) && <span className="study-flag bad">Diverged</span>}
+                        {job.row?.stop === 'max-iters' && !diverged(job) && <span className="study-flag bad" title="Hit the iteration cap before thrust and mass flow settled. Raise Max iterations.">Unsettled</span>}
                         <span className="spacer" />
                         <button className="chip" onClick={() => openCase(job)} title="Load this case into Studio">Open in Studio</button>
                       </div>
                       <div className="study-card-meta">
-                        {job.row
+                        {diverged(job)
+                          ? <span className="dim">The solver went unstable, so there is no result</span>
+                          : job.row
                           ? <>{fmtF(job.row.thrust2D)} <span className="dim">thrust, {pct(job.row.thrust2D, job.row.thrust1D)} from 1D theory</span></>
                           : job.status === 'running'
                             ? <>{fmtF(job.thrust)} <span className="dim">at iteration {job.steps.toLocaleString()}</span></>
@@ -337,7 +344,7 @@ export function StudiesView(
               <div className="study-colorbar">
                 <span>{fd.label}{style.scale === 'log' ? ' (log)' : ''}</span>
                 <i style={{ background: `linear-gradient(90deg, ${Array.from({ length: 12 }, (_, q) => colormapCss(style.colormap, q / 11)).join(',')})` }} />
-                <span>{range ? `${tick(range[0], range)} – ${tick(range[1], range)} ${fd.unit}` : sharedScale ? '' : 'each case scaled to itself'}</span>
+                <span>{range ? `${tick(range[0], range)} to ${tick(range[1], range)} ${fd.unit}` : sharedScale ? '' : 'each case scaled to itself'}</span>
               </div>
 
               {rows.length > 0 && (
@@ -384,13 +391,16 @@ export function StudiesView(
                           <td>{r.regime1D}</td>
                           <td className={r.sep1D || r.sep2D ? 'warn' : ''}>{r.sep1D || r.sep2D ? `risk (${[r.sep1D && '1D', r.sep2D && '2D'].filter(Boolean).join(', ')})` : 'none'}</td>
                           <td className="n">{r.iters.toLocaleString()}</td>
-                          <td className={r.stop === 'max-iters' ? 'bad' : ''}>{STOP_TEXT[r.stop]}</td>
+                          <td className={r.stop === 'max-iters' ? 'bad' : ''}>{Number.isFinite(r.thrust2D) ? STOP_TEXT[r.stop] : 'diverged'}</td>
                           <td className="n">{r.wallSeconds.toFixed(1)} s</td>
                         </tr>
                       ))}
                     </tbody>
                   </table></div>
-                  {rows.some((r) => r.stop === 'max-iters') && (
+                  {jobs.some(diverged) && (
+                    <p className="note bad">Cases marked Diverged went numerically unstable and have no result. Lower the CFL in Studio, under Solver (0.2 is a good first try), then run the study again.</p>
+                  )}
+                  {rows.some((r) => r.stop === 'max-iters' && Number.isFinite(r.thrust2D)) && (
                     <p className="note bad">Cases marked Unsettled hit the iteration cap while thrust was still moving: their numbers still carry start-up transients. Raise Max iterations (8000 is a safe start on the Fast mesh).</p>
                   )}
                   <p className="note">Thrust is integrated over the 2D exit plane (momentum + pressure). The quasi-1D line assumes perfectly axial exit flow, so 2D sits a few percent lower: that gap is the divergence loss of the real contour. Mass flow in green is within 2 % of choked-flow theory.</p>

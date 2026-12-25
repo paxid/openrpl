@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { downloadText, timestampSlug } from '../export/download';
 
 /**
@@ -9,7 +9,8 @@ import { downloadText, timestampSlug } from '../export/download';
 export function ReportOverlay({ html, name, onClose }: { html: string; name: string; onClose(): void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // layout effect: closing must run while the dialog is still in the page, so focus goes back to Export
+  useLayoutEffect(() => {
     const d = dialog.current;
     if (d && !d.open) d.showModal();
     return () => d?.close();

@@ -189,6 +189,10 @@ export function reportHtml(inp: ReportInput): string {
   .sw.dash { background: repeating-linear-gradient(90deg, #495057 0 5px, transparent 5px 9px); }
   .warn { border-left: 3px solid #e8a400; background: #fff8e6; padding: 5px 8px; margin: 4px 0; font-size: 9pt; }
   .empty { color: #5c6478; font-style: italic; }
+  @media screen and (max-width: 700px) {
+    body { padding: 16px; } .two { grid-template-columns: 1fr; } .kpis { grid-template-columns: 1fr 1fr; }
+    th, td { padding: 3px 4px; overflow-wrap: anywhere; } svg { max-width: 100%; height: auto; }
+  }
   footer { margin-top: 18px; padding-top: 6px; border-top: 1px solid #d5d9e3; font-size: 8pt; color: #5c6478; }
 </style></head><body>
 <header>

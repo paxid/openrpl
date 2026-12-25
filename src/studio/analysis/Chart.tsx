@@ -101,7 +101,14 @@ export function Chart(
             d += `${pen ? 'L' : 'M'}${X(s.x[i]).toFixed(1)},${Y(y).toFixed(1)}`;
             pen = true;
           }
-          return <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeDasharray={s.dash} />;
+          // sampled series (a study's cases) mark each case; a lone point has no line to show it
+          const dots = s.x.length <= 12 && !s.dash ? Array.from(s.x, (x, i) => [x, ty(s.y[i])]).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)) : [];
+          return (
+            <g key={s.label}>
+              <path d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeDasharray={s.dash} />
+              {dots.map(([x, y]) => <circle key={x} className="dot" cx={X(x)} cy={Y(y)} r={4.5} fill={s.color} />)}
+            </g>
+          );
         })}
         {hover !== null && <line x1={hover} x2={hover} y1={T} y2={h - B} className="cursor" />}
       </svg>

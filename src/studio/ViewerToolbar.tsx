@@ -35,7 +35,7 @@ function Menu({ label, children, wide = false }: { label: string; children: Reac
     <div className="menu" ref={ref}>
       <button ref={btn} className={`chip${open ? ' on' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>{label}<Icon name="down" /></button>
       {open && <div className={`menu-pop${wide ? ' wide' : ''}`} onClick={(e) => {
-        if ((e.target as HTMLElement).closest('[data-close]')) setOpen(false);
+        if ((e.target as HTMLElement).closest('[data-close]')) { btn.current?.focus(); setOpen(false); }
       }}>{children}</div>}
     </div>
   );

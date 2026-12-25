@@ -16,6 +16,8 @@ interface Props {
   gas: GasState;
   onChange(next: GasState): void;
   onPreset(points: ControlPoint[]): void;
+  /** set while a starting shape has replaced a wall that can be put back */
+  onUndoPreset?: () => void;
   firing: boolean;
   canFire: boolean;
   onFire(): void;
@@ -52,7 +54,7 @@ const SHAPES: { label: string; make(): ControlPoint[] }[] = [
 ];
 
 export function ControlPanel(
-  { gas, onChange, onPreset, firing, canFire, onFire, onAbort,
+  { gas, onChange, onPreset, onUndoPreset, firing, canFire, onFire, onAbort,
     throttle, onThrottle, burnTime, onBurnTime }: Props,
 ) {
   const set = (patch: Partial<GasState>) => onChange({ ...gas, ...patch });
@@ -105,6 +107,7 @@ export function ControlPanel(
           <InfoTip label="Starting shapes" text="Contours to edit from. Conical is the simple classic; a bell turns the flow gradually for less divergence loss. Big expansion ratios (ε) suit vacuum and small ones suit sea level: too big down low and the flow separates." /></h2>
         <div className="chips">
           {SHAPES.map((s) => <button key={s.label} className="chip" onClick={() => onPreset(s.make())}>{s.label}</button>)}
+          {onUndoPreset && <button className="chip on" onClick={onUndoPreset}>Undo shape change</button>}
         </div>
         <p className="note">Drag a point to shape the wall. Double-click to add one, Alt-click to remove one.
           With the keyboard, Tab to a point, then use the arrow keys, Enter to add and Delete to remove.</p>

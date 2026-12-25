@@ -3,7 +3,7 @@
 
 .studio { display: grid; height: 100%; min-height: 0;
   grid-template-columns: 312px minmax(0, 1fr) 288px;
-  grid-template-rows: minmax(0, 1fr) 276px;
+  grid-template-rows: minmax(0, 1fr) clamp(196px, 30.7vh, 276px);
   grid-template-areas: "setup viewer results" "setup dock results"; }
 .studio > .setup { grid-area: setup; }
 .studio > .results { grid-area: results; }
@@ -25,7 +25,7 @@
 .sec-body { padding: 0 16px 14px; }
 
 /* ---- the window ------------------------------------------------------------ */
-.viewer { grid-area: viewer; display: grid; min-width: 0; min-height: 0; background: var(--wall);
+.viewer { grid-area: viewer; container: viewer / inline-size; display: grid; min-width: 0; min-height: 0; background: var(--wall);
   grid-template-columns: 62px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas: "bar bar" "rail stage" "play play"; }
 .vbar { grid-area: bar; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; }
@@ -53,6 +53,11 @@
 :root[data-theme='dark'] .stage::after { border-color: #0b1412; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .stage .overlay { cursor: grab; touch-action: none; }
+/* keyboard aim: Enter places a probe or line end at the centre of the window */
+.aim { display: none; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px; pointer-events: none;
+  background: linear-gradient(#fff, #fff) center / 100% 1.5px no-repeat, linear-gradient(#fff, #fff) center / 1.5px 100% no-repeat;
+  border: 1.5px solid #fff; border-radius: 50%; }
+.stage .overlay:is(.tool-probe, .tool-line):focus-visible ~ .aim { display: block; }
 .stage .overlay:focus-visible { outline: 2px solid var(--run); outline-offset: -5px; border-radius: 10px; }
 .stage .overlay.tool-probe, .stage .overlay.tool-line { cursor: crosshair; }
 .stage .overlay:active { cursor: grabbing; }
@@ -67,7 +72,7 @@
   background: rgba(16, 28, 25, 0.92); color: var(--window-ink); border-radius: 4px; }
 .stale-banner { position: absolute; top: 12px; right: 12px; z-index: 1; display: flex; align-items: center; gap: 12px;
   padding: 6px 6px 6px 12px; background: var(--run); color: var(--run-ink); border-radius: 5px; }
-.stale-banner .chip { background: #12302a; color: #f3f8f3; border-color: #12302a; }
+.stale-banner .chip, .stale-banner .chip:hover:not(:disabled) { background: #12302a; color: #f3f8f3; border-color: #12302a; }
 
 .pbar { grid-area: play; display: flex; align-items: center; gap: 6px; padding: 9px 12px; }
 .pbar input[type='range'] { flex: 1; min-width: 80px; margin: 0 6px; }
@@ -76,12 +81,29 @@
 .tval strong { font-size: 13px; }
 .tval span { color: var(--muted); font-size: 11px; }
 
+/* when the window column is narrow the timeline takes its own row */
+@container viewer (max-width: 800px) {
+  .vbar { gap: 5px; }
+  .vbar .field-pick { width: 130px; }
+  .vbar select { width: 96px; }
+  .vbar .scale-pick { width: 116px; }
+  .busy:empty { display: none; }
+  .busy:empty + button { margin-left: auto; }
+}
+@container viewer (max-width: 760px) {
+  .pbar { flex-wrap: wrap; }
+  .pbar input[type='range'] { order: -1; flex: 1 0 100%; margin: 0; }
+  .pbar { gap: 5px; }
+  .pbar-play { min-width: 0; }
+  .tval { flex: 1; min-width: 0; }
+}
+
 /* ---- theory meters ----------------------------------------------------------- */
 .status-row { margin: 0; }
 .meter { padding: 9px 0 10px; border-bottom: 1px solid var(--line); }
 .meter-head, .meter-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.meter-label { font: 600 13px/1.2 var(--legend); }
-.meter-value { font-size: 14px; }
+.meter-label { font: 600 13px/1.2 var(--legend); white-space: nowrap; }
+.meter-value { font-size: 14px; white-space: nowrap; }
 .meter.hero .meter-value { font: 700 30px/1.1 var(--sans); letter-spacing: -0.01em; }
 .meter.hero .meter-label { font-size: 16px; }
 .meter-foot { font-size: 11px; color: var(--muted); }
@@ -136,6 +158,7 @@
 .chart .axis { fill: var(--muted); font: 11px var(--sans); }
 .chart .axis.name { fill: var(--ink); }
 .chart .grid { stroke: var(--line); stroke-opacity: 0.55; }
+.chart .dot { stroke: var(--field); stroke-width: 2; }
 .chart .cursor { stroke: var(--ink); stroke-opacity: 0.5; }
 .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--muted); }
 .chart-tip { position: absolute; top: 24px; z-index: 2; padding: 6px 9px; pointer-events: none; white-space: nowrap;
@@ -173,8 +196,6 @@
 
 @media (max-width: 1280px) {
   .studio { grid-template-columns: 296px minmax(0, 1fr) 246px; }
-  .vbar .field-pick { width: 136px; }
-  .vbar select, .vbar .scale-pick { width: 104px; }
   .dock-split { grid-template-columns: minmax(0, 1fr) 210px; }
 }
 /* Stacked: window first, then readings; Run stays pinned to the bottom edge. */
@@ -194,16 +215,23 @@
   .toolrail button { min-width: 48px; }
   .toolrail hr { width: 0; height: 26px; margin: auto 4px; border: 0; border-left: 1px solid var(--edge); }
   .stage { margin: 0 12px; }
-  .pbar { flex-wrap: wrap; }
-  .pbar input[type='range'] { order: -1; flex: 1 0 100%; margin: 0; }
-  .tval { flex: 1; }
   .dock-body { overflow-x: auto; }
   .dock-split { grid-template-columns: minmax(0, 1fr); height: auto; }
   .dock-plot, .dock-split > .chart { height: 240px; }
 }
 @media (max-width: 560px) {
+  .toolrail { gap: 0; }
+  .toolrail button { flex: 1; min-width: 0; }
+  .toolrail hr { margin: auto 1px; }
   .vbar .field-pick, .vbar .scale-pick, .vbar select { flex: 1 1 40%; width: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .meter-needle, .sec-head .icon { transition: none; }
+}
+@media (max-width: 1000px) {
+  .stage .overlay { touch-action: pan-y; } /* a vertical swipe scrolls the page, a sideways one pans */
+}
+@media (pointer: coarse) {
+  .tabs button, .menu-btn { min-height: 40px; }
+  .toolrail button { min-height: 44px; }
 }

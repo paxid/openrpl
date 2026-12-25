@@ -7,6 +7,7 @@ import { ControlPanel, type GasState } from '../ui/ControlPanel';
 import { GeometryCanvas } from '../ui/GeometryCanvas';
 import { Telemetry } from '../ui/Telemetry';
 import { Charts } from '../ui/Charts';
+import { Icon } from '../ui/Icon';
 import type { CaseSpec, ResolvedCase } from '../studio/case';
 import './quasi1d.css';
 import { caseWithCustomPoints } from '../studio/useCase';
@@ -48,6 +49,8 @@ export function Quasi1DView(
   const [live, setLive] = useState<LiveFire | null>(null);
   const [trace, setTrace] = useState<{ t: number; F: number }[]>([]);
   const [burnTime, setBurnTime] = useState(8);
+  const [plumeMoving, setPlumeMoving] = useState(true);
+  const [replaced, setReplaced] = useState<Pick<CaseSpec, 'geometry' | 'sizing'> | null>(null);
 
   const geometry = resolved.geometry;
   const gas: GasState = {
@@ -72,7 +75,19 @@ export function Quasi1DView(
     gas: { propellant: g.propellant, gamma: g.gamma, Tc: g.Tc, mw: g.mw },
     operating: { ...x.operating, P0: g.P0, Pa: g.Pa },
   }));
-  const setPoints = (pts: ControlPoint[]) => patch((x) => caseWithCustomPoints(x, pts));
+  const setPoints = (pts: ControlPoint[]) => {
+    setReplaced(null);
+    patch((x) => caseWithCustomPoints(x, pts));
+  };
+  const pickShape = (pts: ControlPoint[]) => {
+    // trying several shapes in a row still undoes to the wall they replaced
+    setReplaced((was) => was ?? { geometry: c.geometry, sizing: c.sizing });
+    patch((x) => caseWithCustomPoints(x, pts));
+  };
+  const undoShape = () => {
+    if (replaced) patch((x) => ({ ...x, ...replaced }));
+    setReplaced(null);
+  };
 
   const steady = resolved.oneD;
   const solution = live?.solution ?? steady;
@@ -133,14 +148,14 @@ export function Quasi1DView(
   return (
     <div className="quasi1d">
       <ControlPanel
-        gas={gas} onChange={setGas} onPreset={setPoints}
+        gas={gas} onChange={setGas} onPreset={pickShape} onUndoPreset={replaced ? undoShape : undefined}
         firing={live !== null} canFire={geometry.ok}
         onFire={startFire} onAbort={abortFire}
         throttle={throttle} onThrottle={(v) => patch((x) => ({ ...x, operating: { ...x.operating, throttle: v } }))}
         burnTime={burnTime} onBurnTime={setBurnTime}
       />
       <div className="q1d-main">
-        <div className="q1d-window" data-tour="canvas">
+        <div className={`q1d-window${plumeMoving ? '' : ' still'}`} data-tour="canvas">
           <GeometryCanvas
             points={points} onChange={setPoints}
             geometry={geometry} solution={solution} plume={plume}
@@ -149,6 +164,9 @@ export function Quasi1DView(
           {c.geometry.family !== 'custom' && !live && geometry.ok && (
             <p className="q1d-note">{c.geometry.family === 'bell' ? 'Rao bell' : 'Conical'} contour from Studio. Drag a point to turn it into your own spline.</p>
           )}
+          <button className="chip icon-only plume-pause" onClick={() => setPlumeMoving((m) => !m)}
+            aria-label={plumeMoving ? 'Pause plume motion' : 'Resume plume motion'} title={plumeMoving ? 'Pause plume motion' : 'Resume plume motion'}>
+            <Icon name={plumeMoving ? 'pause' : 'play'} /></button>
           {!geometry.ok && <div className="geo-error" role="alert">Invalid geometry: {geometry.error} Drag the points back, or pick a starting shape.</div>}
         </div>
         <Charts geometry={geometry} solution={solution} trace={trace} firing={live !== null} />

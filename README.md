@@ -26,7 +26,7 @@ Open the address it prints. A sea-level LOX/RP-1 engine starts running straight 
 
 ## A look inside
 
-**Studio:** set up the engine on the left, watch the flow in the middle, read thrust and Isp on the right.
+**Studio:** set up the engine on the left, watch the flow through the window, and read the meters on the right. Each needle compares the 2D flow with 1D theory; inside the green band, they agree.
 
 ![The Studio workspace showing a LOX/RP-1 engine at sea level](docs/images/studio.png)
 
@@ -41,7 +41,7 @@ Open the address it prints. A sea-level LOX/RP-1 engine starts running straight 
 - *Setup* (left): six modules. Engine and operating point (propellant, chamber
   pressure, live throttle, ambient pressure with standard-atmosphere presets), sizing
   by throat, thrust or mass flow, nozzle and chamber (Rao bell, conical, or the
-  custom spline), mesh (FAST/FINE/ULTRA or custom), boundary conditions (ramped or
+  custom spline), mesh (Fast, Fine, Ultra or custom), boundary conditions (ramped or
   impulsive start), and solver (HLLC or Rusanov, MUSCL limiters, SSP-RK2/3, transient
   or steady, CFL, iteration cap). With auto-run on, a change restarts the solve.
 - *Viewer*: WebGL field renderer on the body-fitted mesh. 13 fields (Mach,
@@ -52,8 +52,8 @@ Open the address it prints. A sea-level LOX/RP-1 engine starts running straight 
   plume, presentation mode, fullscreen.
 - *Playback*: every run is recorded (half-precision, memory-budgeted) for scrubbing,
   looping and replay at chosen frame rates.
-- *Results rail*: 2D exit-plane thrust, throat mass flow, Isp and exit Mach against
-  quasi-1D, run status and diagnostics (separation screening, coarse throat, stale
+- *Results*: a meter each for 2D exit-plane thrust, throat mass flow, Isp and exit
+  Mach against quasi-1D, plus run status and diagnostics (separation screening, coarse throat, stale
   results).
 - *Analysis dock*: residual history and convergence, axis, wall and exit-plane
   profiles against 1D, probe histories, the verification table, mesh cost, boundary
@@ -66,8 +66,8 @@ Open the address it prints. A sea-level LOX/RP-1 engine starts running straight 
 pressure, throttle or expansion ratio. Cases solve in parallel workers until thrust
 and mass flow plateau; results appear as a live small-multiple gallery on a shared
 colour range, thrust and Isp charts against quasi-1D, a table, CSV, and a contact
-sheet PNG. OPEN loads any case back into the Studio. Cases that hit the iteration
-cap before settling are flagged.
+sheet PNG. Open in Studio loads any case back. Cases that diverge, or hit the
+iteration cap before settling, are flagged.
 
 **Quasi-1D**: the original design page. Drag spline control points, see 1D
 telemetry update instantly, and run an animated static-fire sequence.
@@ -77,6 +77,9 @@ chamber pressures, ranked by objective; any candidate opens in the Studio or
 Quasi-1D.
 
 One case (`CaseSpec`) drives every workspace and is saved in browser local storage.
+Panels come in light and dark. The main views also work from the keyboard: in the Studio
+window the arrow keys pan and + and − zoom; in Quasi-1D, Tab to a wall point, then use
+the arrow keys to move it, Enter to add one and Delete to remove one.
 
 ## How it works
 
@@ -94,11 +97,11 @@ in a Web Worker with recycled transfer buffers.
 **WebGPU path** (`src/physics2d/gpu/`): the same scheme as WGSL compute kernels
 (per-face fluxes gathered per cell, so no float atomics; dt and residual reductions on
 the GPU; a whole batch of steps in one compute pass; time and residual history
-accumulated on the CPU in double precision from a per-step ring). Execution AUTO uses
+accumulated on the CPU in double precision from a per-step ring). Execution set to Auto uses
 it when the browser offers WebGPU. Every GPU run first replays 20 impulsive-start
 steps against the CPU solver and falls back to the CPU if the scaled difference
-exceeds 1e-3 (measured: about 5e-7). On an Apple M-series GPU: FAST 22k cells
-≈ 3,300 steps/s, FINE 54k ≈ 2,900, ULTRA 135k ≈ 1,650, i.e. 20–60× the CPU path; a
+exceeds 1e-3 (measured: about 5e-7). On an Apple M-series GPU: Fast 22k cells
+≈ 3,300 steps/s, Fine 54k ≈ 2,900, Ultra 135k ≈ 1,650, i.e. 20–60× the CPU path; a
 6,000-iteration steady run reproduces the CPU thrust and mass flow to every printed
 digit.
 
@@ -122,7 +125,7 @@ Preliminary-design fidelity. The 2D solver is inviscid (no boundary layer, so it
 screens for separation but cannot show it), calorically perfect and frozen (fixed γ,
 no CEA coupling; propellant presets are representative values), with hard vacuum
 represented by 100 Pa ambient. Steady runs with a plume attached stall at 1.5–2
-decades because plume shear layers are genuinely unsteady; the Studies tab uses a
+decades because plume shear layers are genuinely unsteady; Studies uses a
 thrust and mass-flow plateau instead. The GPU path is single precision and does not
 run the viscous model (that falls back to the CPU). Numbers require qualified review
 before any hardware decision.
@@ -138,4 +141,4 @@ npm run build    # static production build in dist/
 
 ## Credits
 
-Built by [paxid](https://github.com/paxid), with help from Claude. Inspired by [RPL Engine Workbench](https://rocketpropulsionlab.net/product/).
+Built by [paxid](https://github.com/paxid), with help from Claude. Typefaces: B612, National Park and Commissioner (SIL Open Font License). Inspired by [RPL Engine Workbench](https://rocketpropulsionlab.net/product/).

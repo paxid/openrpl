@@ -74,6 +74,7 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
   const PAD = Math.min(70, Math.max(24, 0.07 * VB_W));
   const LX = Math.max(18, PAD - 30); // left edge of the clock and legend
   const [drag, setDrag] = useState<number | null>(null);
+  const [focused, setFocused] = useState<number | null>(null); // keyboard focus only
 
   // after a keyboard add or remove, focus follows to the point being worked on
   const focusNext = useRef<number | null>(null);
@@ -119,10 +120,29 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
     onChange(next);
   };
 
+  // finger to point centre, so an off-centre grab does not jerk the wall
+  const grabOffset = useRef({ x: 0, r: 0 });
+  const grab = (i: number, e: React.PointerEvent) => {
+    const w = toWorld(e);
+    grabOffset.current = { x: points[i].x - w.x, r: points[i].r - w.r };
+    setDrag(i);
+    try {
+      (e.target as Element).setPointerCapture(e.pointerId);
+    } catch {
+      // pointer already lost (pen/touch): drag still tracks via svg moves
+    }
+  };
+  /** A finger covers several points near the throat: take the closest one. */
+  const grabNearest = (e: React.PointerEvent) => {
+    const w = toWorld(e);
+    const d2 = (p: ControlPoint) => (p.x - w.x) ** 2 + (p.r - w.r) ** 2;
+    grab(points.reduce((best, p, i) => (d2(p) < d2(points[best]) ? i : best), 0), e);
+  };
+
   const onPointerMove = (e: React.PointerEvent) => {
     if (drag === null) return;
     const w = toWorld(e);
-    movePoint(drag, w.x, w.r);
+    movePoint(drag, w.x + grabOffset.current.x, w.r + grabOffset.current.r);
   };
 
   /** Keyboard editing: arrows nudge (Shift ×10), Enter adds a point after, Delete removes. */
@@ -528,17 +548,17 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
           tabIndex={0} role="button"
           aria-label={`Wall point ${i + 1} of ${points.length}: ${(1000 * p.x).toFixed(0)} mm along, radius ${(1000 * p.r).toFixed(1)} mm`}
           onKeyDown={(e) => onPointKey(i, e)}
-          onPointerDown={(e) => {
-            setDrag(i);
-            try {
-              (e.target as Element).setPointerCapture(e.pointerId);
-            } catch {
-              // pointer already lost (pen/touch): drag still tracks via svg moves
-            }
-          }}
+          onFocus={(e) => setFocused(e.currentTarget.matches(':focus-visible') ? i : null)}
+          onBlur={() => setFocused(null)}
+          onPointerDown={(e) => grab(i, e)}
           onClick={(e) => removePoint(i, e)}
         />
       ))}
+      {points.map((p, i) => <circle key={`hit${i}`} className="ctl-hit" cx={sx(p.x)} cy={sy(p.r)} r="20" onPointerDown={grabNearest} />)}
+      {/* painted last: near the throat the points overlap and would hide the focused one */}
+      {focused !== null && points[focused] && (
+        <circle className="ctl-focus" cx={sx(points[focused].x)} cy={sy(points[focused].r)} r="8" />
+      )}
     </svg></div>
   );
 }

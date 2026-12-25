@@ -12,7 +12,7 @@
   --ink: #12302a;
   --muted: #3f5b54;
   --line: #a3b9ac;    /* seams */
-  --edge: #64807a;    /* control outlines */
+  --edge: #5c7771;    /* control outlines */
   --hover: rgba(18, 48, 42, 0.08);
   --plate: #12302a;   /* engraved nameplate */
   --plate-ink: #f3f8f3;
@@ -49,6 +49,7 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 html { -webkit-tap-highlight-color: transparent; }
+@media (max-width: 1000px) { html { scroll-padding-bottom: 140px; } } /* clears the pinned Run and Fire bar */
 @media (pointer: fine) { html { overscroll-behavior: none; } }
 body { background: var(--wall); color: var(--ink); font: 12px/1.45 var(--sans);
   -webkit-text-size-adjust: 100%; }
@@ -78,8 +79,8 @@ button:disabled, input:disabled, select:disabled { cursor: not-allowed; }
 .brand { display: flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none;
   font: 700 18px/1 var(--legend); }
 .brand svg { width: 30px; height: 20px; fill: currentColor; }
-.workspaces { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-.workspaces a { color: var(--ink); text-decoration: none; white-space: nowrap; padding: 7px 14px;
+.workspaces { flex: none; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.workspaces a { display: flex; align-items: center; justify-content: center; color: var(--ink); text-decoration: none; white-space: nowrap; padding: 7px 14px;
   border-radius: 3px; font: 600 14px/1.2 var(--legend); }
 .workspaces a:hover { background: var(--hover); }
 .workspaces a[aria-current] { background: var(--plate); color: var(--plate-ink); }
@@ -103,7 +104,7 @@ button:disabled, input:disabled, select:disabled { cursor: not-allowed; }
 .btn.fire { background: var(--fire); color: #fff; border-color: var(--fire-edge); box-shadow: inset 0 -3px 0 var(--fire-edge); }
 .btn.fire:hover:not(:disabled) { background: #d8392d; }
 .btn.primary:active:not(:disabled), .btn.fire:active:not(:disabled) { box-shadow: none; }
-.chip.on, .chip[aria-pressed='true'] { background: var(--plate); color: var(--plate-ink); border-color: var(--plate); }
+.chip:is(.on, [aria-pressed='true']), .chip:is(.on, [aria-pressed='true']):hover:not(:disabled) { background: var(--plate); color: var(--plate-ink); border-color: var(--plate); }
 .chip.icon-only { width: 30px; padding: 0; }
 .chip.static { cursor: default; background: transparent; border-color: var(--line); }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
@@ -125,6 +126,10 @@ input[type='number'], select { height: 28px; padding: 0 7px; background-color: v
 input[type='number'] { width: 92px; }
 .row select { width: 150px; }
 input[type='number']:hover, select:hover { border-color: var(--ink); }
+/* the allowed range, shown while a typed value is outside it */
+.range-hint { position: absolute; z-index: 5; right: 0; top: calc(100% + 5px); padding: 4px 8px; white-space: nowrap;
+  background: var(--bad); color: var(--face); border-radius: 4px; font-size: 11px; }
+.row .entry, .menu-item.row { position: relative; }
 input.invalid { border-color: var(--bad); color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
 /* number and unit share one field, as wide as a select, so every edge lines up */
 .row .entry { flex: none; gap: 0; width: 150px; height: 28px; padding-right: 8px; background: var(--field);
@@ -213,13 +218,20 @@ input[type='range']:disabled { opacity: 0.4; }
   .btn, .chip, .seg button, .seg.full button, .toggle, input[type='number'], select, .workspaces a { min-height: 40px; }
   .chip.icon-only { width: 40px; }
   .row .entry { height: 40px; }
+  .case-name { height: 40px; }
+  .brand { min-height: 40px; }
+  .info-btn::after { inset: -13px; }
   input[type='range'] { height: 36px; }
   /* 16 px stops iOS zooming the page when a field takes focus */
   input[type='number'], .case-name, select { font-size: 16px; }
 }
 @media (max-width: 760px) {
-  .app-head { flex-wrap: wrap; }
+  /* two rows: brand, case and actions, then the workspaces */
+  .app-head { flex-wrap: wrap; gap: 6px 10px; }
+  .app-head .spacer { display: none; }
+  .brand { font-size: 0; }
   .workspaces { order: 5; flex: 1 0 100%; }
-  .workspaces a { flex: 1; text-align: center; padding: 7px 8px; }
-  .case-name { flex: 1 1 100px; }
+  .workspaces a { flex: 1; text-align: center; padding: 7px 6px; }
+  .case-name { flex: 1 1 80px; }
+  .app-head > .icon-only { margin-left: auto; }
 }

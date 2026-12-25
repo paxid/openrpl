@@ -12,7 +12,8 @@
 .geometry-canvas { display: block; touch-action: none; user-select: none; }
 .ctl-pt { fill: var(--window); stroke: #e4eee7; stroke-width: 2; cursor: grab; }
 .ctl-pt.held { fill: var(--run); stroke: var(--run); cursor: grabbing; }
-.ctl-pt:focus-visible { outline: none; fill: var(--run); stroke: #fff; stroke-width: 3; }
+.ctl-pt:focus-visible { outline: none; }
+.ctl-focus { fill: var(--run); stroke: #fff; stroke-width: 3; pointer-events: none; }
 .geometry-canvas text { font-family: var(--sans); }
 .throat-mark line { stroke: var(--run); stroke-width: 1.5; stroke-opacity: 0.8; }
 .throat-mark text { fill: var(--run); font-size: 12px; }
@@ -75,3 +76,12 @@
   }
   .rumble { animation: rumble 100ms linear infinite; }
 }
+.plume-pause { position: absolute; right: 14px; bottom: 14px; }
+.q1d-window.still .geometry-canvas * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .plume-pause { display: none; } }
+
+/* finger-sized grab area around each wall point; the nearest point takes the drag */
+.ctl-hit { fill: transparent; pointer-events: none; touch-action: none; }
+@media (pointer: coarse) { .ctl-hit { pointer-events: all; } }
+@media (max-width: 1000px) { .geometry-canvas { touch-action: pan-y; } }
+.ctl-pt { touch-action: none; }

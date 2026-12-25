@@ -179,7 +179,7 @@ export function AnalysisDock(
                   label: `P${p.id}`, color: p.color, x: p.t,
                   y: probeField === 'mach' ? p.mach : probeField === 'p' ? p.p : p.T,
                 }))}
-                empty="Pick the Probe tool beside the window, then click the flowfield." />
+                empty={probes.length ? 'Waiting for the solver. Probes placed outside the flow record nothing.' : 'Pick the Probe tool beside the window, then click the flowfield.'} />
             </div>
             <div className="dock-side">
               <Seg full value={probeField} label="Probe field" onChange={(v) => setProbeField(v)}
@@ -295,8 +295,8 @@ function Row({ q, a, b, f, tol, note }: { q: string; a: number; b: number; f(v: 
   return (
     <tr>
       <td>{q}</td>
-      <td>{f(a)}</td>
-      <td>{f(b)}</td>
+      <td className="n">{f(a)}</td>
+      <td className="n">{f(b)}</td>
       <td className={`n ${cls}`}>{pct(a, b)}</td>
       <td>{note}</td>
     </tr>

@@ -66,14 +66,14 @@ export function ResultsRail(
         <span className={`status ${status}`} role="status"><i />{STATUS_LABEL[status]}</span>
         <span className="lbl">{meta?.backend ? `on ${meta.backend.toUpperCase()}` : ''}</span>
       </div>
-      <p className="note">{playback ? 'Showing a recorded frame.' : conv.label}</p>
+      <p className="note">{status === 'idle' ? 'Press Run to start the solver.' : playback ? 'Showing a recorded frame.' : conv.label}</p>
 
       <h2 className="subhead">2D flow against 1D theory
         <InfoTip label="these meters" text="Each needle is the 2D flowfield compared with quasi-1D theory for the same contour. Centre is exact agreement, the ends are ±10 %, and the green band is the expected difference. Needles rest at the stop until the flow reaches the exit plane." /></h2>
       <Meter hero label="Thrust" tol={0.05} format={fmtF} value={ver?.thrust ?? null} theory={oneD?.thrust ?? null} />
-      <Meter label="Mass flow at throat" tol={0.02} format={(v) => `${fmt(v, 3)} kg/s`} value={ver?.mdotThroat ?? null} theory={oneD?.mdot ?? null} />
-      <Meter label="Specific impulse" tol={0.05} format={(v) => `${fmt(v, 3)} s`} value={ver?.isp ?? null} theory={oneD?.isp ?? null} />
-      <Meter label="Exit Mach on axis" tol={0.08} format={(v) => fmt(v, 2)} value={ver?.exitM ?? null} theory={oneD?.Me ?? null} />
+      <Meter label="Throat mass flow" tol={0.02} format={(v) => `${fmt(v, 4)} kg/s`} value={ver?.mdotThroat ?? null} theory={oneD?.mdot ?? null} />
+      <Meter label="Specific impulse" tol={0.05} format={(v) => `${fmt(v, 4)} s`} value={ver?.isp ?? null} theory={oneD?.isp ?? null} />
+      <Meter label="Exit Mach on axis" tol={0.08} format={(v) => (Math.abs(v) < 0.01 ? '0' : v.toFixed(3))} value={ver?.exitM ?? null} theory={oneD?.Me ?? null} />
 
       {warnings.length > 0 && (
         <>

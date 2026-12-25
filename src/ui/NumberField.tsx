@@ -34,7 +34,7 @@ export function NumberField({ value, min, max, step, onCommit, ...rest }: Props)
     setDraft(String(clamped));
   };
 
-  return (
+  return (<>
     <input
       type="number" inputMode="decimal" autoComplete="off" aria-invalid={editing && !valid} min={min} max={max} step={step}
       value={draft}
@@ -53,5 +53,6 @@ export function NumberField({ value, min, max, step, onCommit, ...rest }: Props)
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
       {...rest}
     />
-  );
+    {editing && !valid && draft.trim() !== '' && <span className="range-hint" role="alert">Use {min} to {max}</span>}
+  </>);
 }

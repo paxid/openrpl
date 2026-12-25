@@ -313,7 +313,9 @@ export function Viewer(
     drag.current = null;
     if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 3) return;
     const w = toWorld(e);
-    if (!w) return;
+    if (w) place(w);
+  };
+  const place = (w: [number, number]) => {
     if (tool === 'probe') onProbe(w[0], Math.abs(w[1]));
     if (tool === 'line') {
       if (!pendingLine.current) pendingLine.current = [w[0], Math.abs(w[1])];
@@ -333,6 +335,7 @@ export function Viewer(
     else if (e.key === '+' || e.key === '=') handleRef?.current?.zoom(1 / 1.25);
     else if (e.key === '-') handleRef?.current?.zoom(1.25);
     else if (e.key === '0') setView(null);
+    else if (e.key === 'Enter' && tool !== 'pan') place([v.z0 + v.span / 2, v.rc]);
     else return;
     e.preventDefault();
   };
@@ -345,12 +348,14 @@ export function Viewer(
       <canvas
         ref={overRef} className={`overlay tool-${tool}`}
         role="application" tabIndex={0}
-        aria-label="Flowfield window. Arrow keys pan, plus and minus zoom, 0 fits the whole domain."
+        aria-label="Flowfield window. Arrow keys pan, plus and minus zoom, 0 fits the whole domain. With Probe or Line, Enter places a point at the centre."
         onKeyDown={onKeyDown}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+        onPointerCancel={() => { drag.current = null; }}
         onPointerLeave={() => { setTip(null); drag.current = null; }}
         onDoubleClick={() => setView(null)}
       />
+      <span className="aim" aria-hidden="true" />
       {hud && (
         <div className="hud">
           <div className="clock">{hud.clock}</div>

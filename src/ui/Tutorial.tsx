@@ -15,7 +15,7 @@ export const QUASI1D_STEPS: TourStep[] = [
   {
     target: '[data-tour="canvas"]',
     title: 'Your engine, in cross-section',
-    body: 'Drag the dots to reshape the chamber and nozzle, and the physics updates instantly. Double-click adds a point, Alt-click removes one. Colors show gas speed: dark blue is slow, orange is Mach 3+. The pinch in the middle is the throat, where the gas hits exactly the speed of sound.',
+    body: 'Drag the dots to reshape the chamber and nozzle, and the physics updates instantly. Double-click adds a point, Alt-click removes one. Colors show gas speed: violet is slow, orange is Mach 3+. The pinch in the middle is the throat, where the gas hits exactly the speed of sound.',
   },
   {
     target: '[data-tour="propellant"]',
@@ -141,9 +141,17 @@ export function Tutorial({ onClose, steps = STUDIO_STEPS }: Props) {
     };
   }, [step.target]);
 
+  const cardRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      if (e.key === 'Tab') { // keep focus on the card: the page behind it is dimmed
+        const stops = [...(cardRef.current?.querySelectorAll('button') ?? [])];
+        const at = stops.indexOf(document.activeElement as HTMLButtonElement);
+        const to = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
+        stops[to]?.focus();
+        e.preventDefault();
+      }
       if (e.key === 'ArrowRight' && !last) setI((n) => n + 1);
       if (e.key === 'ArrowLeft' && i > 0) setI((n) => n - 1);
     };
@@ -166,7 +174,6 @@ export function Tutorial({ onClose, steps = STUDIO_STEPS }: Props) {
 
   // Card placement: beside the spotlight wherever the card really fits. A target
   // that fills the screen gets the card over its lower edge.
-  const cardRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   useLayoutEffect(() => {
     const card = cardRef.current;
@@ -196,7 +203,7 @@ export function Tutorial({ onClose, steps = STUDIO_STEPS }: Props) {
       ) : (
         <div className="tour-dim" />
       )}
-      <div className="tour-card" ref={cardRef} style={pos ?? { opacity: 0 }} role="dialog" aria-label={step.title}>
+      <div className="tour-card" ref={cardRef} style={pos ?? { opacity: 0 }} role="dialog" aria-modal="true" aria-label={step.title}>
         <h2 className="tour-title">{step.title}</h2>
         <p className="tour-body">{step.body}</p>
         <div className="tour-nav">
