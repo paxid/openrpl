@@ -12,7 +12,8 @@ import { Recorder } from './recorder';
 import { Viewer, type DisplayState, type Tool, type ViewerHandle } from './viewer/Viewer';
 import type { View } from './viewer/fieldRenderer';
 import { SetupPanel } from './SetupPanel';
-import { ToolRail, ViewerToolbar, type FitTarget } from './ViewerToolbar';
+import { ToolRail, ViewerToolbar } from './ViewerToolbar';
+import { fitView, type FitTarget } from './viewer/camera';
 import { PlaybackStrip, type Playback } from './PlaybackStrip';
 import { ResultsRail, type StudioStatus } from './ResultsRail';
 import { AnalysisDock, sampleProbes, type ProbeTrack } from './analysis/AnalysisDock';
@@ -260,10 +261,8 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
     rt.step(c.solver.mode === 'steady' ? 50 : 10);
   };
   const onFit = (t: FitTarget) => {
-    if (!mesh || t === 'domain') { setView(null); return; }
-    const z0 = mesh.zf[0], ze = mesh.zf[mesh.exitColumn ?? mesh.nx];
-    const L = ze - z0;
-    setView(t === 'nozzle' ? { z0: z0 - 0.06 * L, span: 1.2 * L, rc: 0 } : { z0: ze - 0.15 * L, span: 3.2 * L, rc: 0 });
+    // null is the default framing, so it follows the engine when its size changes
+    setView(!mesh || t === 'plume' ? null : fitView(t, mesh));
   };
   const onProbe = (z: number, r: number) => {
     if (probes.current.length >= 6) probes.current.shift();

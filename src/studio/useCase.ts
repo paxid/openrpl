@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ControlPoint } from '../physics/geometry';
-import { DEFAULT_CASE, parseCase, resolveCase, syncCase, type CaseSpec, type ResolvedCase } from './case';
+import { DEFAULT_CASE, parseCase, resolveCase, syncCase, upgradeArea, type CaseSpec, type ResolvedCase } from './case';
 
 export const CASE_KEY = 'openrpl-case-v1';
 const LEGACY_KEY = 'openrpl-workbench-v1';
@@ -46,7 +46,7 @@ function loadInitial(): CaseSpec {
       if (g?.gas && validPoints(g.points)) return fromLegacy(g.gas, g.points);
     }
     const stored = parseCase(JSON.parse(localStorage.getItem(CASE_KEY) ?? 'null'));
-    if (stored) return stored;
+    if (stored) return upgradeArea(stored);
     const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? 'null');
     if (legacy?.gas && Number.isFinite(legacy.gas.P0)) return fromLegacy(legacy.gas, legacy.points, legacy.throttle);
   } catch { /* storage blocked or corrupt: start from defaults */ }

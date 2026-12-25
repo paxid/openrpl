@@ -58,7 +58,7 @@ export const STUDIO_STEPS: TourStep[] = [
   {
     target: '[data-tour="setup"]',
     title: 'Case setup',
-    body: 'Six sections define the run: propellant and operating point, sizing, nozzle contour (Rao bell, conical, or your own spline), mesh, boundary conditions, and solver settings. With auto-run on, any change restarts the solve; the throttle slider drives the running solver live.',
+    body: 'Seven sections define the run: propellant and operating point, sizing, nozzle contour (Rao bell, conical, or your own spline), firing area, mesh, boundary conditions, and solver settings. With auto-run on, any change restarts the solve; the throttle slider drives the running solver live.',
   },
   {
     target: '[data-tour="vbar"]',
@@ -68,12 +68,12 @@ export const STUDIO_STEPS: TourStep[] = [
   {
     target: '[data-tour="tools"]',
     title: 'Tools',
-    body: 'Probe places points that record pressure, Mach and temperature over time. Line samples a profile between two clicks. The rest frame the domain, the nozzle or the plume.',
+    body: 'Probe places points that record pressure, Mach and temperature over time. Line samples a profile between two clicks. The rest frame the nozzle, the plume or the full firing area.',
   },
   {
     target: '[data-tour="stage"]',
     title: 'The flowfield',
-    body: 'The engine body is drawn hatched; the mesh follows the wall exactly. Scroll to zoom, drag to pan, double-click to fit. Hover anywhere for the local value. The startup blast, shock diamonds, and Mach disk all come out of the equations.',
+    body: 'The nozzle wall is drawn hatched, with open air around it. Scroll to zoom, drag to pan, double-click to return to the plume. Firing area on the left sets how far the simulation reaches. Hover anywhere for the local value. The startup blast, shock diamonds, and Mach disk all come out of the equations.',
   },
   {
     target: '[data-tour="playback"]',

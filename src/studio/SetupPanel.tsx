@@ -1,5 +1,5 @@
 import type { ResolvedCase, CaseSpec } from './case';
-import { DEFAULT_CUSTOM_POINTS } from './case';
+import { DEFAULT_CUSTOM_POINTS, FIRING_AREAS, firingAreaOf, type FiringArea } from './case';
 import type { MeshStats } from '../physics2d/mesh';
 import { MESH_PRESETS } from '../physics2d/mesh';
 import type { Limiter } from '../physics2d/euler2d';
@@ -55,6 +55,7 @@ export function SetupPanel(
   const g = c.geometry;
   const s = c.solver;
   const running = run.status === 'running';
+  const area = firingAreaOf(c.mesh);
 
   return (
     <aside className="setup" aria-label="Case setup">
@@ -152,6 +153,26 @@ export function SetupPanel(
         {!resolved.geometry.ok && <div className="note bad">{resolved.geometry.error}</div>}
       </Section>
 
+      <Section id="area" title="Firing area"
+        meta={`${area === 'custom' ? 'Custom' : FIRING_AREAS[area].label}${stats ? `, ${stats.zLength.toFixed(1)} m` : ''}`}>
+        <Seg full value={area} label="Firing area size"
+          onChange={(v) => { if (v !== 'custom') { const { plumeLength, radialExtent } = FIRING_AREAS[v]; set('mesh', { plumeLength, radialExtent }); } }}
+          options={[
+            ...(Object.keys(FIRING_AREAS) as FiringArea[]).map((v) => ({ v: v as FiringArea | 'custom', label: FIRING_AREAS[v].label })),
+            ...(area === 'custom' ? [{ v: 'custom' as const, label: 'Custom' }] : []),
+          ]} />
+        <Num label="Length" unit="× L" value={c.mesh.plumeLength} min={0.2} max={60} step={0.5}
+          onCommit={(v) => set('mesh', { plumeLength: v })} tip="How far downstream the flow is simulated, in engine lengths (injector to exit)." />
+        <Num label="Radius" unit="× r" value={c.mesh.radialExtent} min={1.5} max={80} step={0.5}
+          onCommit={(v) => set('mesh', { radialExtent: v })} tip="How far out to the side the flow is simulated, in largest wall radii." />
+        <div className="row">
+          <span className="lbl">Engine body<InfoTip label="Engine body" text="Nozzle only: a free nozzle with open air around it. Solid block: the engine sits in a wall that ends flat at the exit plane, like a vehicle base." /></span>
+          <Seg value={c.mesh.body} label="Engine body" onChange={(v) => set('mesh', { body: v })}
+            options={[{ v: 'thin', label: 'Nozzle only' }, { v: 'base', label: 'Solid block' }]} />
+        </div>
+        {stats && <div className="note">{stats.zLength.toFixed(2)} m long and {(2 * stats.rLength).toFixed(2)} m across, {(stats.cells / 1000).toFixed(0)}k cells. A larger area takes longer to solve.</div>}
+      </Section>
+
       <Section id="mesh" title="Mesh" meta={stats ? `${(stats.cells / 1000).toFixed(1)}k cells` : undefined}>
         <Seg full value={c.mesh.preset} label="Mesh resolution"
           onChange={(v) => set('mesh', { preset: v, ...(v !== 'custom' ? { cellsPerThroatRadius: MESH_PRESETS[v] } : {}) })}
@@ -163,17 +184,8 @@ export function SetupPanel(
         <Num label="Exit radial spacing" unit="× Δz" value={c.mesh.exitSpacing} min={0.5} max={4} step={0.1}
           onCommit={(v) => set('mesh', { exitSpacing: v })}
           tip="Radial cell size at the exit plane relative to the axial size. Smaller = more rows inside the nozzle." />
-        <Num label="Plume length" unit="× L" value={c.mesh.plumeLength} min={0.2} max={15} step={0.5}
-          onCommit={(v) => set('mesh', { plumeLength: v })} tip="Domain length past the exit plane, in nozzle lengths." />
-        <Num label="Domain radius" unit="× r" value={c.mesh.radialExtent} min={1.5} max={25} step={0.5}
-          onCommit={(v) => set('mesh', { radialExtent: v })} tip="Domain radius in maximum wall radii." />
         <Num label="Growth ratio" value={c.mesh.growth} min={1} max={1.15} step={0.005}
           onCommit={(v) => set('mesh', { growth: v })} />
-        <div className="row">
-          <span className="lbl">Engine body<InfoTip label="Engine body" text="Solid base: the engine is a solid block ending flat at the exit plane. Thin shell: a free nozzle with open air around it." /></span>
-          <Seg value={c.mesh.body} label="Engine body" onChange={(v) => set('mesh', { body: v })}
-            options={[{ v: 'base', label: 'Solid' }, { v: 'thin', label: 'Shell' }]} />
-        </div>
         {stats && (
           <div className="kv">
             <span className="k">Cells (fluid)</span><span className="v">{stats.cells.toLocaleString()} ({stats.fluidCells.toLocaleString()})</span>

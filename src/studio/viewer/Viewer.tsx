@@ -5,6 +5,7 @@ import {
   type ColormapId, type FieldId, type FlowState, type ScaleKind, type Primitives,
 } from '../../physics2d/fields';
 import { FieldRenderer, type View } from './fieldRenderer';
+import { clampView, fitView } from './camera';
 import {
   makeVT, worldAt, px, py, drawAxis, drawBody, drawMeshLines, drawIsolines, drawStreamlines,
   drawVectors, drawProbes, drawSegment, drawLegend, drawScaleBar, defaultSeeds, sampleField,
@@ -43,14 +44,6 @@ export interface ViewerHandle {
   zoom(f: number): void;
   /** Stage element (for fullscreen). */
   stage: HTMLDivElement | null;
-}
-
-/** Whole-domain view sized to the canvas aspect (nothing cut off). */
-export function fitDomain(m: Mesh, W: number, H: number): View {
-  const z0 = m.zf[0], zLen = m.zf[m.nx] - z0;
-  const rTop = m.RN[m.nx * (m.ny + 1) + m.ny];
-  const span = Math.max(zLen, (2 * rTop * W) / H);
-  return { z0: z0 + (zLen - span) / 2, span, rc: 0 };
 }
 
 const DECADES = 1.5;
@@ -137,7 +130,7 @@ export function Viewer(
 
   const currentView = useCallback((): View | null => {
     if (!mesh) return null;
-    return view ?? fitDomain(mesh, size.W, size.H);
+    return clampView(view ?? fitView('plume', mesh), mesh, size.W, size.H);
   }, [mesh, view, size]);
 
   const palette = usePalette();
@@ -243,9 +236,10 @@ export function Viewer(
       zoom: (f: number) => {
         const v = currentView();
         if (!v || !mesh) return;
-        const full = fitDomain(mesh, size.W, size.H);
-        const span = Math.min(full.span * 1.5, Math.max(full.span / 400, v.span * f));
-        setView({ z0: v.z0 + (v.span - span) / 2, span, rc: v.rc });
+        const { span } = clampView({ ...v, span: v.span * f }, mesh, size.W, size.H);
+        // zoom about the injector end while it is in sight, so the nozzle stays put
+        const z0 = v.z0 <= mesh.zf[0] ? v.z0 : v.z0 + (v.span - span) / 2;
+        setView(clampView({ z0, span, rc: v.rc }, mesh, size.W, size.H));
       },
       stage: stageRef.current,
     };
@@ -272,10 +266,9 @@ export function Viewer(
       const vt = makeVT(v, size.W, size.H);
       const [za, ra] = worldAt(vt, e.clientX - r.left, e.clientY - r.top);
       const f = Math.exp(e.deltaY * 0.0015);
-      const full = fitDomain(mesh, size.W, size.H);
-      const span = Math.min(full.span * 1.5, Math.max(full.span / 400, v.span * f));
+      const { span } = clampView({ ...v, span: v.span * f }, mesh, size.W, size.H);
       const rHalf = (span * size.H) / size.W / 2;
-      setView({ z0: za - fx * span, span, rc: ra - (0.5 - fy) * 2 * rHalf });
+      setView(clampView({ z0: za - fx * span, span, rc: ra - (0.5 - fy) * 2 * rHalf }, mesh, size.W, size.H));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -291,11 +284,11 @@ export function Viewer(
   };
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current;
-    if (d) {
+    if (d && mesh) {
       const dz = (-(e.clientX - d.x) / size.W) * d.view.span;
       const rHalf = (d.view.span * size.H) / size.W / 2;
       const dr = ((e.clientY - d.y) / (size.H / 2)) * rHalf;
-      setView({ z0: d.view.z0 + dz, span: d.view.span, rc: d.view.rc + dr });
+      setView(clampView({ z0: d.view.z0 + dz, span: d.view.span, rc: d.view.rc + dr }, mesh, size.W, size.H));
       return;
     }
     const w = toWorld(e);
@@ -330,10 +323,11 @@ export function Viewer(
     const v = currentView();
     if (!v || !mesh || e.metaKey || e.ctrlKey || e.altKey) return;
     const dz = 0.1 * v.span, dr = (0.1 * v.span * size.H) / size.W;
-    if (e.key === 'ArrowLeft') setView({ ...v, z0: v.z0 - dz });
-    else if (e.key === 'ArrowRight') setView({ ...v, z0: v.z0 + dz });
-    else if (e.key === 'ArrowUp') setView({ ...v, rc: v.rc + dr });
-    else if (e.key === 'ArrowDown') setView({ ...v, rc: v.rc - dr });
+    const go = (n: View) => setView(clampView(n, mesh, size.W, size.H));
+    if (e.key === 'ArrowLeft') go({ ...v, z0: v.z0 - dz });
+    else if (e.key === 'ArrowRight') go({ ...v, z0: v.z0 + dz });
+    else if (e.key === 'ArrowUp') go({ ...v, rc: v.rc + dr });
+    else if (e.key === 'ArrowDown') go({ ...v, rc: v.rc - dr });
     else if (e.key === '+' || e.key === '=') handleRef?.current?.zoom(1 / 1.25);
     else if (e.key === '-') handleRef?.current?.zoom(1.25);
     else if (e.key === '0') setView(null);
@@ -350,7 +344,7 @@ export function Viewer(
       <canvas
         ref={overRef} className={`overlay tool-${tool}`}
         role="application" tabIndex={0}
-        aria-label="Flowfield window. Arrow keys pan, plus and minus zoom, 0 fits the whole domain. With Probe or Line, Enter places a point at the centre."
+        aria-label="Flowfield window. Arrow keys pan, plus and minus zoom, 0 returns to the nozzle and plume. With Probe or Line, Enter places a point at the centre."
         onKeyDown={onKeyDown}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onPointerCancel={() => { drag.current = null; }}

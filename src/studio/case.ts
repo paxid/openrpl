@@ -41,6 +41,27 @@ export interface CaseSpec {
   };
 }
 
+/**
+ * Firing areas: how much air around the engine is simulated. Length is past the
+ * exit in engine lengths, radius in largest wall radii. Cells grow with distance,
+ * so the largest has about three times the cells of the smallest.
+ */
+export const FIRING_AREAS = {
+  close: { label: 'Close', plumeLength: 6, radialExtent: 9 },
+  standard: { label: 'Standard', plumeLength: 10, radialExtent: 14 },
+  large: { label: 'Large', plumeLength: 16, radialExtent: 22 },
+  huge: { label: 'Huge', plumeLength: 28, radialExtent: 36 },
+} as const;
+export type FiringArea = keyof typeof FIRING_AREAS;
+
+export function firingAreaOf(m: MeshSpec): FiringArea | 'custom' {
+  const hit = (Object.keys(FIRING_AREAS) as FiringArea[]).find((k) =>
+    FIRING_AREAS[k].plumeLength === m.plumeLength && FIRING_AREAS[k].radialExtent === m.radialExtent);
+  return hit ?? 'custom';
+}
+
+const areaSize = (k: FiringArea) => ({ plumeLength: FIRING_AREAS[k].plumeLength, radialExtent: FIRING_AREAS[k].radialExtent });
+
 export const DEFAULT_CASE: CaseSpec = {
   version: 1,
   name: 'LOX/RP-1 sea-level bell',
@@ -48,7 +69,7 @@ export const DEFAULT_CASE: CaseSpec = {
   operating: { P0: 7e6, Pa: 101325, Ta: 300, throttle: 1 },
   sizing: { mode: 'throat', throatDiameter: 0.05, thrust: 25000, mdot: 8 },
   geometry: { ...DEFAULT_CONTOUR, family: 'bell', expansionRatio: 12 },
-  mesh: { preset: 'fast', ...DEFAULT_MESH },
+  mesh: { preset: 'fast', ...DEFAULT_MESH, ...areaSize('standard'), body: 'thin' },
   bc: { start: 'ramp', rampTime: 0.4e-3 },
   solver: {
     model: 'euler', mode: 'transient', flux: 'hllc', order: 2, limiter: 'vanleer', rk: 2,
@@ -189,6 +210,17 @@ export function parseCase(raw: unknown): CaseSpec | null {
     merged.geometry.customPoints = DEFAULT_CUSTOM_POINTS;
   }
   return merged;
+}
+
+/**
+ * The working case from before firing areas existed, with its engine body and
+ * area never changed from the old defaults, moves to the new ones. Opened
+ * project files keep what they were saved with.
+ */
+export function upgradeArea(c: CaseSpec): CaseSpec {
+  const { body, plumeLength, radialExtent } = c.mesh;
+  if (body !== 'base' || plumeLength !== DEFAULT_MESH.plumeLength || radialExtent !== DEFAULT_MESH.radialExtent) return c;
+  return { ...c, mesh: { ...c.mesh, ...areaSize('standard'), body: 'thin' } };
 }
 
 export interface ProjectFile {

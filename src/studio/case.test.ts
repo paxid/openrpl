@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_CASE, resolveCase, simConfigOf, solveHash, parseCase, parseProject, projectFile,
-  meshSpecOf, runLimits, type CaseSpec,
-} from './case';
+  meshSpecOf, runLimits, type CaseSpec, firingAreaOf, upgradeArea } from './case';
 import { pickGas } from '../physics/combustion';
 import { studyCases, DEFAULT_STUDY } from './studies/study';
 import { screenSeparation, separationThreshold } from '../physics/separation';
@@ -149,5 +148,20 @@ describe('combustion data in a case', () => {
   it('a chamber-pressure study gives each case its own gas', () => {
     const cs = studyCases(DEFAULT_CASE, { ...DEFAULT_STUDY, param: 'P0', from: 1, to: 20, count: 2 });
     expect(cs[1].c.gas.Tc).toBeGreaterThan(cs[0].c.gas.Tc);
+  });
+});
+
+describe('firing area', () => {
+  it('starts as a free nozzle in the standard area', () => {
+    expect(DEFAULT_CASE.mesh.body).toBe('thin');
+    expect(firingAreaOf(DEFAULT_CASE.mesh)).toBe('standard');
+    expect(firingAreaOf({ ...DEFAULT_CASE.mesh, plumeLength: 11 })).toBe('custom');
+  });
+
+  it('moves an untouched older working case to the new defaults, and nothing else', () => {
+    const old = withCase((c) => { c.mesh.body = 'base'; c.mesh.plumeLength = 5; c.mesh.radialExtent = 8; c.mesh.preset = 'ultra'; });
+    expect(upgradeArea(old).mesh).toEqual({ ...DEFAULT_CASE.mesh, preset: 'ultra' });
+    const chosen = withCase((c) => { c.mesh.body = 'base'; c.mesh.plumeLength = 7; });
+    expect(upgradeArea(chosen)).toBe(chosen);
   });
 });

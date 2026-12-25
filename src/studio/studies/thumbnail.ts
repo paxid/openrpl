@@ -1,3 +1,4 @@
+import { clampView } from '../viewer/camera';
 import {
   computeField, fieldRange, makeScaler, primitives, type ColormapId, type FieldId, type FlowState, type ScaleKind,
 } from '../../physics2d/fields';
@@ -30,10 +31,9 @@ function renderer(): { canvas: HTMLCanvasElement; ren: FieldRenderer; mesh: Mesh
 }
 
 /** Nozzle plus near plume, framed the same way for every case that shares a mesh. */
-export function thumbView(m: Mesh): View {
-  const z0 = m.zf[0], ze = m.zf[m.exitColumn ?? m.nx];
-  const L = ze - z0;
-  return { z0: z0 - 0.04 * L, span: Math.min(3.4 * L, m.zf[m.nx] - z0 + 0.04 * L), rc: 0 };
+export function thumbView(m: Mesh, W: number, H: number): View {
+  const L = m.zf[m.exitColumn ?? m.nx] - m.zf[0];
+  return clampView({ z0: m.zf[0], span: 3.4 * L, rc: 0 }, m, W, H);
 }
 
 /** Colour range shared by all cases, so equal colours mean equal values across the gallery. */
@@ -69,7 +69,7 @@ export function renderThumb(
   ctx.fillStyle = windowInk().bg;
   ctx.fillRect(0, 0, bw, bh);
   if (!mesh) return;
-  const view = thumbView(mesh);
+  const view = thumbView(mesh, W, H);
   const vt = makeVT(view, W, H);
   const g = renderer();
   const lut = colormapLUT(style.colormap);

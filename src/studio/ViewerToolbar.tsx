@@ -6,7 +6,7 @@ import { NumberField } from '../ui/NumberField';
 import { Icon, type IconName } from '../ui/Icon';
 import { Menu } from '../ui/Menu';
 
-export type FitTarget = 'domain' | 'nozzle' | 'plume';
+import type { FitTarget } from './viewer/camera';
 
 export interface ExportActions {
   png(): void;
@@ -120,9 +120,9 @@ const TOOLS: { v: Tool; label: string; title: string }[] = [
   { v: 'line', label: 'Line', title: 'Line: click two points for a profile (L)' },
 ];
 const FITS: { v: FitTarget; label: string; title: string }[] = [
-  { v: 'domain', label: 'Domain', title: 'Fit the whole domain (F, or double-click the window)' },
-  { v: 'nozzle', label: 'Nozzle', title: 'Fit the nozzle' },
-  { v: 'plume', label: 'Plume', title: 'Fit the plume' },
+  { v: 'nozzle', label: 'Nozzle', title: 'Frame the nozzle' },
+  { v: 'plume', label: 'Plume', title: 'Frame the nozzle and plume (F, or double-click the window)' },
+  { v: 'area', label: 'Full area', title: 'Zoom out to the edge of the firing area' },
 ];
 
 /** Pointer tools and framing, beside the window they act on. */

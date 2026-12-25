@@ -38,18 +38,19 @@ Open the address it prints. A sea-level LOX/RP-1 engine starts running straight 
 
 **Studio** (default): the flowfield is the centre of the app.
 
-- *Setup* (left): six modules. Engine and operating point (propellant, mixture
+- *Setup* (left): seven modules. Engine and operating point (propellant, mixture
   ratio, efficiency, chamber pressure, live throttle, ambient pressure with standard-atmosphere presets), sizing
   by throat, thrust or mass flow, nozzle and chamber (Rao bell, conical, or the
-  custom spline), mesh (Fast, Fine, Ultra or custom), boundary conditions (ramped or
+  custom spline), firing area (Close to Huge, with a free nozzle or a solid engine block),
+  mesh (Fast, Fine, Ultra or custom), boundary conditions (ramped or
   impulsive start), and solver (HLLC or Rusanov, MUSCL limiters, SSP-RK2/3, transient
   or steady, CFL, iteration cap). With auto-run on, a change restarts the solve.
 - *Viewer*: WebGL field renderer on the body-fitted mesh. 13 fields (Mach,
   pressure, p/Pa, temperature, density, velocity, schlieren, vorticity, total
   pressure and temperature, entropy), colormaps including ShockXRay, linear, log,
   diverging and schlieren scales, range lock, overlays (sonic line, iso-contours,
-  streamlines, vectors, mesh), point probes and line profiles, fit domain, nozzle or
-  plume, presentation mode, fullscreen.
+  streamlines, vectors, mesh), point probes and line profiles, framing for the nozzle,
+  plume or full firing area (the camera stays inside the simulated flow), presentation mode, fullscreen.
 - *Playback*: every run is recorded (half-precision, memory-budgeted) for scrubbing,
   looping and replay at chosen frame rates.
 - *Results*: a meter each for 2D exit-plane thrust, throat mass flow, Isp and exit
@@ -128,6 +129,10 @@ fitted with a γ and molecular weight that reproduce CEA's c* exactly and its va
 Isp to about 1 % for area ratios from 5 to 150. `scripts/combustion_table.py`
 regenerates the table. Solids, monopropellants and cold gases keep fixed typical values.
 
+With losses off, settled 2D runs of four engine conditions (LOX/RP-1, LOX/LH2 and
+LOX/methane) give a vacuum Isp 1.0 to 1.5 % below CEA. A small shortfall is expected,
+since CEA assumes the exhaust leaves perfectly straight.
+
 CEA assumes no losses. Ten published engines (F-1, RD-180, RS-25, RL10A-3-3A, J-2,
 Vulcain 2, RD-0120, AJ10-118K, Aestus, Shuttle OMS) deliver 91 to 98 % of its vacuum
 Isp, so new cases start at 95 % efficiency. At that setting the quasi-1D model is
@@ -152,7 +157,7 @@ so the 24 and 30 km cases of the default altitude study may return no result.
 ## Development
 
 ```bash
-npm test         # 229 tests (Vitest)
+npm test         # 212 tests (Vitest)
 npm run build    # static production build in dist/
 ```
 
