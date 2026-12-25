@@ -20,6 +20,7 @@ const PATHS = {
   fullscreen: <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />,
   close: <path d="m3.500 3.500 9 9M12.500 3.500l-9 9" />,
   sun: <><circle cx="8" cy="8" r="3" /><path d="M8 1v1.500M8 13.500V15M1 8h1.500M13.500 8H15M3 3l1 1M12 12l1 1M13 3l-1 1M4 12l-1 1" /></>,
+  drop: <path d="M8 1.5c2.600 3.200 4.500 5.400 4.500 8.200a4.500 4.500 0 0 1-9 0C3.500 6.900 5.400 4.700 8 1.500z" />,
   moon: <path d="M13.500 9.500A6 6 0 0 1 6.500 2.500a6 6 0 1 0 7 7z" />,
 } satisfies Record<string, ReactNode>;
 

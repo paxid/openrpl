@@ -1,6 +1,7 @@
-import { useState, type MouseEvent, type ReactNode } from 'react';
-import { currentTheme, setTheme } from './theme';
+import type { MouseEvent, ReactNode } from 'react';
+import { PALETTES, setPalette, setTheme, usePalette, useTheme } from './theme';
 import { Icon } from './Icon';
+import { Menu } from './Menu';
 
 export type Workspace = 'studio' | 'studies' | 'quasi1d' | 'synthesis';
 
@@ -19,16 +20,13 @@ export function AppHeader(
   { current, onNavigate, children }:
   { current: Workspace; onNavigate?(id: Workspace): boolean; children?: ReactNode },
 ) {
-  const [theme, setThemeState] = useState(currentTheme);
+  const theme = useTheme();
+  const palette = usePalette();
   const click = (id: Workspace) => (e: MouseEvent) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (onNavigate?.(id)) e.preventDefault();
   };
-  const flip = () => {
-    const t = theme === 'dark' ? 'light' : 'dark';
-    setTheme(t);
-    setThemeState(t);
-  };
+  const flip = () => setTheme(theme === 'dark' ? 'light' : 'dark');
   const themeLabel = theme === 'dark' ? 'Switch to light panels' : 'Switch to dark panels';
   return (
     <header className="app-head">
@@ -43,6 +41,18 @@ export function AppHeader(
         ))}
       </nav>
       {children}
+      <Menu label="Colours" icon="drop" wide>
+        <fieldset className="palettes">
+          <legend>Colours</legend>
+          {PALETTES.map((p) => (
+            <label key={p.id}>
+              <input type="radio" name="palette" value={p.id} checked={p.id === palette} onChange={() => setPalette(p.id)} />
+              <span className="swatch" data-palette={p.id} data-theme={theme} />
+              {p.label}
+            </label>
+          ))}
+        </fieldset>
+      </Menu>
       <button className="chip icon-only" onClick={flip} aria-label={themeLabel} title={themeLabel}>
         <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
       </button>

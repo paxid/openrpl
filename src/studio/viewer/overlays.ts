@@ -1,4 +1,5 @@
 import { cellAt, columnAt, type Mesh } from '../../physics2d/mesh';
+import { windowInk } from '../../ui/theme';
 
 /** World ↔ canvas (CSS px) mapping. The canvas centre line is r = rc. */
 export interface VT { z0: number; span: number; rc: number; rHalf: number; W: number; H: number }
@@ -14,26 +15,27 @@ export function worldAt(vt: VT, x: number, y: number): [number, number] {
 
 const node = (m: Mesh, i: number, j: number) => m.RN[i * (m.ny + 1) + j];
 
-const BODY_FILL = '#33453f';
 const CANVAS_FONT = '11px B612, "Panel Greek", system-ui, sans-serif';
 
-let hatch: CanvasPattern | null = null;
+let hatch: { fill: string; pattern: CanvasPattern | null } | null = null;
 function bodyPattern(ctx: CanvasRenderingContext2D): CanvasPattern | string {
-  if (hatch) return hatch;
+  const { body: fill, muted } = windowInk();
+  if (hatch?.fill === fill) return hatch.pattern ?? fill;
   const t = document.createElement('canvas');
   t.width = 10; t.height = 10;
   const g = t.getContext('2d');
-  if (!g) return BODY_FILL;
-  g.fillStyle = BODY_FILL;
+  if (!g) return fill;
+  g.fillStyle = fill;
   g.fillRect(0, 0, 10, 10);
-  g.strokeStyle = 'rgba(169, 189, 178, 0.35)';
+  g.strokeStyle = muted;
+  g.globalAlpha = 0.35;
   g.beginPath();
   g.moveTo(-1, 11); g.lineTo(11, -1);
   g.moveTo(-1, 1); g.lineTo(1, -1);
   g.moveTo(9, 11); g.lineTo(11, 9);
   g.stroke();
-  hatch = ctx.createPattern(t, 'repeat');
-  return hatch ?? BODY_FILL;
+  hatch = { fill, pattern: ctx.createPattern(t, 'repeat') };
+  return hatch.pattern ?? fill;
 }
 
 /** Engine body (section-hatched) and the exact wall line, both half-planes. */
@@ -59,7 +61,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, vt: VT, m: Mesh, body: '
     ctx.closePath();
     ctx.fill();
   }
-  ctx.strokeStyle = '#d5e2d9';
+  ctx.strokeStyle = windowInk().ink;
   ctx.lineWidth = 1.6;
   ctx.lineJoin = 'round';
   for (const s of [1, -1]) {
@@ -73,7 +75,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, vt: VT, m: Mesh, body: '
     ctx.stroke();
   }
   // injector face
-  ctx.strokeStyle = 'rgba(213, 226, 217, 0.6)';
+  ctx.strokeStyle = `${windowInk().ink}99`;
   ctx.beginPath();
   ctx.moveTo(px(vt, m.zf[0]), py(vt, node(m, 0, J)));
   ctx.lineTo(px(vt, m.zf[0]), py(vt, -node(m, 0, J)));
@@ -83,7 +85,7 @@ export function drawBody(ctx: CanvasRenderingContext2D, vt: VT, m: Mesh, body: '
 
 export function drawAxis(ctx: CanvasRenderingContext2D, vt: VT): void {
   ctx.save();
-  ctx.strokeStyle = 'rgba(213, 226, 217, 0.4)';
+  ctx.strokeStyle = `${windowInk().ink}66`;
   ctx.lineWidth = 1;
   ctx.setLineDash([16, 6, 3, 6]);
   ctx.beginPath();
@@ -280,7 +282,7 @@ export function drawProbes(ctx: CanvasRenderingContext2D, vt: VT, probes: ProbeM
   ctx.font = CANVAS_FONT;
   for (const p of probes) {
     const x = px(vt, p.z), y = py(vt, p.r);
-    ctx.strokeStyle = '#101c19';
+    ctx.strokeStyle = windowInk().bg;
     ctx.fillStyle = p.color;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -323,7 +325,7 @@ export function drawLegend(
   const barW = Math.min(200, W * 0.3), barH = 8;
   const bx = pad, by = H - 34;
   ctx.save();
-  ctx.fillStyle = 'rgba(16, 28, 25, 0.82)';
+  ctx.fillStyle = `${windowInk().bg}d1`;
   ctx.beginPath();
   ctx.roundRect(bx - 10, by - 25, barW + 20, 54, 4);
   ctx.fill();
@@ -333,7 +335,7 @@ export function drawLegend(
     ctx.fillRect(bx + x, by, 1.5, barH);
   }
   ctx.font = CANVAS_FONT;
-  ctx.fillStyle = '#e4eee7';
+  ctx.fillStyle = windowInk().ink;
   ctx.textAlign = 'left';
   ctx.fillText(title, bx, by - 9);
   ctx.fillText(ticks[0], bx, by + barH + 14);
@@ -352,13 +354,13 @@ export function drawScaleBar(ctx: CanvasRenderingContext2D, vt: VT): void {
   const w = (len / vt.span) * vt.W;
   const x1 = vt.W - 24, x0 = x1 - w, y = vt.H - 22;
   ctx.save();
-  ctx.strokeStyle = '#d5e2d9';
+  ctx.strokeStyle = windowInk().ink;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(x0, y - 4); ctx.lineTo(x0, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y - 4);
   ctx.stroke();
   ctx.font = CANVAS_FONT;
-  ctx.fillStyle = '#d5e2d9';
+  ctx.fillStyle = windowInk().ink;
   ctx.textAlign = 'center';
   ctx.fillText(len >= 1 ? `${len.toFixed(0)} m` : `${(len * 1000).toFixed(0)} mm`, (x0 + x1) / 2, y - 7);
   ctx.restore();

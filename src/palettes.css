@@ -1,0 +1,76 @@
+/* Colour palettes the user can pick from the header. Each has light and dark
+   panels; anything not set here comes from the green defaults in styles.css.
+   Whatever a light block sets, its dark block must set too, or the light
+   value shows through. Window colours are shared by both. */
+
+/* Steel blue: painted steel, navy plates, an orange Run */
+:root[data-palette='steel'], [data-palette='steel'][data-theme] {
+  --wall: #c8d3e0; --face: #dde5ee; --field: #f5f8fb;
+  --ink: #13263f; --muted: #40536b; --line: #a3b3c6; --edge: #5b7089;
+  --plate: #13263f; --plate-ink: #f5f8fb;
+  --run: #ff9d2e; --run-edge: #b56100; --run-ink: #13263f;
+  --theory: #4b5f78; --bezel: #13263f;
+  --window: #0f1826; --window-ink: #e3ebf5; --window-muted: #a7b6c9;
+  --window-body: #2f4056; --window-grid: #1a273a; --window-mark: #ff9d2e;
+}
+:root[data-palette='steel'][data-theme='dark'], [data-palette='steel'][data-theme='dark'] {
+  --wall: #212d3c; --face: #2a384a; --field: #161f2b;
+  --ink: #e1e8f1; --muted: #a8b5c5; --line: #42536a; --edge: #7c90a8;
+  --plate: #e1e8f1; --plate-ink: #161f2b;
+  --run: #ff9d2e; --run-edge: #b56100; --run-ink: #13263f;
+  --theory: #a8b5c5; --bezel: #0a111b;
+}
+
+/* Clean white: neutral panels, one blue for selected and Run */
+:root[data-palette='white'], [data-palette='white'][data-theme] {
+  --wall: #f1f2f4; --face: #ffffff; --field: #ffffff;
+  --ink: #16181d; --muted: #50555f; --line: #d3d6dc; --edge: #757b87;
+  --plate: #1f4fd8; --plate-ink: #ffffff;
+  --run: #1f4fd8; --run-edge: #143694; --run-ink: #ffffff;
+  --theory: #50555f; --bezel: #14161b;
+  --window: #14161b; --window-ink: #eceef2; --window-muted: #adb3be;
+  --window-body: #3a3f49; --window-grid: #20242c; --window-mark: #f2bd1d;
+}
+:root[data-palette='white'][data-theme='dark'], [data-palette='white'][data-theme='dark'] {
+  --wall: #1b1d22; --face: #25282f; --field: #121418;
+  --ink: #eceef2; --muted: #aab0bb; --line: #3a3f49; --edge: #7d8491;
+  --plate: #8fb0ff; --plate-ink: #121418;
+  --run: #8fb0ff; --run-edge: #4a6cc4; --run-ink: #121418;
+  --theory: #aab0bb; --bezel: #08090b;
+}
+
+/* Graphite and orange: neutral greys, orange for selected and Run */
+:root[data-palette='graphite'], [data-palette='graphite'][data-theme] {
+  --wall: #d9dadc; --face: #e8e9ea; --field: #f8f8f9;
+  --ink: #202124; --muted: #505258; --line: #b5b7bc; --edge: #6c6f76;
+  --plate: #a8430a; --plate-ink: #ffffff;
+  --run: #ff8a3d; --run-edge: #a84a0d; --run-ink: #1a1b1d;
+  --theory: #505258; --bezel: #202124;
+  --window: #121314; --window-ink: #ececee; --window-muted: #b0b2b8;
+  --window-body: #3c3e43; --window-grid: #1e2022; --window-mark: #ff8a3d;
+}
+:root[data-palette='graphite'][data-theme='dark'], [data-palette='graphite'][data-theme='dark'] {
+  --wall: #26272a; --face: #313236; --field: #1a1b1d;
+  --ink: #ececee; --muted: #b0b2b8; --line: #46484e; --edge: #85888f;
+  --plate: #ff8a3d; --plate-ink: #1a1b1d;
+  --run: #ff8a3d; --run-edge: #a84a0d; --run-ink: #1a1b1d;
+  --theory: #b0b2b8; --bezel: #0a0a0b;
+}
+
+/* Midnight blue: deep navy, sky-blue plates, a yellow Run */
+:root[data-palette='midnight'], [data-palette='midnight'][data-theme] {
+  --wall: #cfdcf3; --face: #e1eaf9; --field: #f6f9fe;
+  --ink: #14233f; --muted: #435478; --line: #a5b6d6; --edge: #5d7199;
+  --plate: #1d4a8f; --plate-ink: #f6f9fe;
+  --run: #ffc93c; --run-edge: #a87c00; --run-ink: #0f182a;
+  --theory: #4a5b80; --bezel: #14233f;
+  --window: #0b1220; --window-ink: #e2eafa; --window-muted: #a6b5d3;
+  --window-body: #2a3b5e; --window-grid: #141f36; --window-mark: #ffc93c;
+}
+:root[data-palette='midnight'][data-theme='dark'], [data-palette='midnight'][data-theme='dark'] {
+  --wall: #17233b; --face: #203050; --field: #0f182a;
+  --ink: #e2eafa; --muted: #a6b5d3; --line: #35486d; --edge: #7b8fb8;
+  --plate: #7cc7ff; --plate-ink: #0f182a;
+  --run: #ffc93c; --run-edge: #a87c00; --run-ink: #0f182a;
+  --theory: #a6b5d3; --bezel: #060b15;
+}

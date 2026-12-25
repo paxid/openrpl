@@ -4,7 +4,8 @@
    for whatever is selected. Yellow means run. Red means fire, or a fault. */
 @import './fonts.css';
 
-:root {
+/* The other palettes are in palettes.css. The second selector lets a swatch wear a palette. */
+:root, [data-palette='green'][data-theme] {
   color-scheme: light;
   --wall: #c9d8cd;    /* painted panel */
   --face: #dce7de;    /* raised panel, popovers */
@@ -13,7 +14,7 @@
   --muted: #3f5b54;
   --line: #a3b9ac;    /* seams */
   --edge: #5c7771;    /* control outlines */
-  --hover: rgba(18, 48, 42, 0.08);
+  --hover: color-mix(in srgb, var(--ink) 8%, transparent);
   --plate: #12302a;   /* engraved nameplate */
   --plate-ink: #f3f8f3;
   --run: #f2bd1d;
@@ -26,19 +27,23 @@
   /* chart series: checked for contrast and colour-blind separation */
   --s1: #b35c00; --s2: #1f6fb5; --s3: #b3265e; --s4: #7a3fb0; --theory: #4d6a62;
   --shadow: 0 10px 30px rgba(18, 48, 42, 0.28);
+  --bezel: var(--plate);
+  /* the window stays dark in every theme; canvas code reads these too (ui/theme.ts) */
   --window: #101c19;
   --window-ink: #e4eee7;
   --window-muted: #a9bdb2;
+  --window-body: #33453f;  /* section-hatched hardware */
+  --window-grid: #1b2c27;
+  --window-mark: #f2bd1d;  /* callouts and focus inside the window */
 
   --sans: 'B612', 'Panel Greek', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --legend: 'National Park', 'Panel Greek', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
-:root[data-theme='dark'] {
+:root[data-theme='dark'], [data-palette='green'][data-theme='dark'] {
   color-scheme: dark;
   --wall: #22332e; --face: #2b3f39; --field: #17241f;
   --ink: #dfeae2; --muted: #a5bbb0; --line: #41584f; --edge: #7a9488;
-  --hover: rgba(223, 234, 226, 0.09);
-  --plate: #dfeae2; --plate-ink: #17241f;
+  --plate: #dfeae2; --plate-ink: #17241f; --bezel: #0b1412;
   --fire: #d5392d; --fire-edge: #7d140c;
   --good: #74cf95; --warn: #ecc153; --bad: #ff9a8c; --info: #8cc3f0;
   --band: #2f7a50;
@@ -89,6 +94,21 @@ button:disabled, input:disabled, select:disabled { cursor: not-allowed; }
 .case-name:hover { border-color: var(--edge); }
 .case-name:focus { background: var(--field); border-color: var(--edge); }
 
+/* ---- colours menu ---------------------------------------------------------- */
+.app-head > .menu { flex: none; margin-right: -12px; }
+.palettes { min-width: 0; margin: 0; padding: 0; border: 0; }
+.palettes legend { padding: 7px 8px 5px; font: 600 14px/1.2 var(--legend); }
+.palettes label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px 0 8px; border-radius: 4px; cursor: pointer; }
+.palettes label:hover { background: var(--hover); }
+.palettes label:has(:checked) { background: var(--plate); color: var(--plate-ink); }
+.palettes label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; }
+.palettes input { position: absolute; opacity: 0; pointer-events: none; }
+/* a scrap of the panel itself: wall, selected plate, Run */
+.swatch { display: flex; align-items: center; justify-content: center; gap: 4px; width: 54px; height: 24px; flex: none;
+  background: var(--wall); border: 1px solid var(--edge); border-radius: 4px; }
+.swatch::before, .swatch::after { content: ''; width: 16px; height: 12px; border-radius: 2px; background: var(--plate); }
+.swatch::after { background: var(--run); }
+
 /* ---- shared controls ------------------------------------------------------ */
 .btn, .chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 28px; padding: 0 10px; white-space: nowrap; background: var(--face); color: var(--ink);
@@ -100,7 +120,7 @@ button:disabled, input:disabled, select:disabled { cursor: not-allowed; }
 .btn.primary, .btn.fire { font: 700 15px/1 var(--legend); }
 .btn.primary { background: var(--run); color: var(--run-ink); border-color: var(--run-edge);
   box-shadow: inset 0 -3px 0 var(--run-edge); }
-.btn.primary:hover:not(:disabled) { background: #ffce3a; }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--run) 86%, #fff); }
 .btn.fire { background: var(--fire); color: #fff; border-color: var(--fire-edge); box-shadow: inset 0 -3px 0 var(--fire-edge); }
 .btn.fire:hover:not(:disabled) { background: #d8392d; }
 .btn.primary:active:not(:disabled), .btn.fire:active:not(:disabled) { box-shadow: none; }
@@ -206,7 +226,7 @@ input[type='range']:disabled { opacity: 0.4; }
 /* ---- guided tour ------------------------------------------------------------ */
 .tour { position: fixed; inset: 0; z-index: 100; pointer-events: none; }
 .tour-dim { position: absolute; inset: 0; background: rgba(8, 20, 17, 0.6); }
-.tour-spot { position: fixed; border: 2px solid var(--run); border-radius: 8px; box-shadow: 0 0 0 9999px rgba(8, 20, 17, 0.6); }
+.tour-spot { position: fixed; border: 2px solid var(--window-mark); border-radius: 8px; box-shadow: 0 0 0 9999px rgba(8, 20, 17, 0.6); }
 .tour-card { position: fixed; width: min(340px, calc(100vw - 28px)); padding: 16px 18px; background: var(--face);
   border: 1px solid var(--edge); border-radius: 8px; box-shadow: var(--shadow); pointer-events: auto; }
 .tour-title { font: 700 18px/1.25 var(--legend); }
@@ -219,13 +239,14 @@ input[type='range']:disabled { opacity: 0.4; }
   .chip.icon-only { width: 40px; }
   .row .entry { height: 40px; }
   .case-name { height: 40px; }
+  .palettes label { min-height: 44px; }
   .brand { min-height: 40px; }
   .info-btn::after { inset: -13px; }
   input[type='range'] { height: 36px; }
   /* 16 px stops iOS zooming the page when a field takes focus */
   input[type='number'], .case-name, select { font-size: 16px; }
 }
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   /* two rows: brand, case and actions, then the workspaces */
   .app-head { flex-wrap: wrap; gap: 6px 10px; }
   .app-head .spacer { display: none; }
@@ -233,5 +254,5 @@ input[type='range']:disabled { opacity: 0.4; }
   .workspaces { order: 5; flex: 1 0 100%; }
   .workspaces a { flex: 1; text-align: center; padding: 7px 6px; }
   .case-name { flex: 1 1 80px; }
-  .app-head > .icon-only { margin-left: auto; }
+  .app-head > .menu { margin-left: auto; }
 }

@@ -13,6 +13,7 @@ import {
   type StudyMesh, type StudyParamId, type StudySpec,
 } from './study';
 import { StudyRunner, type StudyJob } from './runner';
+import { sheetInk, usePalette } from '../../ui/theme';
 import { renderThumb, sharedRange, type ThumbStyle } from './thumbnail';
 import '../studio.css';
 import './studies.css';
@@ -135,7 +136,8 @@ export function StudiesView(
   }, [runner, style, sharedScale]);
 
   const doneCount = done.length;
-  useEffect(() => { drawGallery(true); }, [drawGallery, doneCount, jobs.length]);
+  const palette = usePalette();
+  useEffect(() => { drawGallery(true); }, [drawGallery, doneCount, jobs.length, palette]);
   useEffect(() => { drawGallery(false); });
   useEffect(() => {
     const ro = new ResizeObserver(() => drawGallery(true));
@@ -163,10 +165,11 @@ export function StudiesView(
     out.width = W * 2; out.height = H * 2;
     const g = out.getContext('2d')!;
     g.scale(2, 2);
-    g.fillStyle = '#c9d8cd'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#12302a'; g.font = SHEET_TITLE;
+    const sheet = sheetInk();
+    g.fillStyle = sheet.wall; g.fillRect(0, 0, W, H);
+    g.fillStyle = sheet.ink; g.font = SHEET_TITLE;
     g.fillText(`OpenRPL ${studyParam(ranSpec.param).label.toLowerCase()} study`, pad, 28);
-    g.fillStyle = '#3f5b54'; g.font = SHEET_FONT;
+    g.fillStyle = sheet.muted; g.font = SHEET_FONT;
     g.fillText(`${c.name}, ${fieldDef(style.field).label}, ${new Date().toLocaleString()}`, pad, 48);
     const all = jobs.map((j) => runner.liveState(j)).filter((s): s is FlowState => !!s);
     const r = sharedScale ? sharedRange(all, style) : null;
@@ -175,10 +178,10 @@ export function StudiesView(
       const x = pad + (k % cols) * (tw + pad), y = head + Math.floor(k / cols) * (th + cap + pad);
       renderThumb(tmp, runner.liveState(job), job.mesh ?? null, job.sc.c.mesh.body, style, r, tw, th, 2);
       g.drawImage(tmp, x, y, tw, th);
-      g.strokeStyle = '#64807a'; g.strokeRect(x + 0.5, y + 0.5, tw - 1, th - 1);
-      g.fillStyle = '#12302a'; g.font = SHEET_BOLD;
+      g.strokeStyle = sheet.edge; g.strokeRect(x + 0.5, y + 0.5, tw - 1, th - 1);
+      g.fillStyle = sheet.ink; g.font = SHEET_BOLD;
       g.fillText(job.sc.label, x, y + th + 17);
-      g.fillStyle = '#3f5b54'; g.font = SHEET_FONT;
+      g.fillStyle = sheet.muted; g.font = SHEET_FONT;
       const row = job.row;
       g.fillText(diverged(job) ? 'Diverged, no result' : row ? `F ${fmtF(row.thrust2D)} (1D ${fmtF(row.thrust1D)}), Isp ${fmt(row.isp2D, 3)} s${row.sep1D || row.sep2D ? ', separation risk' : ''}` : STATUS_TEXT[job.status],
         x, y + th + 32);
@@ -186,7 +189,7 @@ export function StudiesView(
     // colour bar
     const by = H - foot + 14, bw = Math.min(360, W - 2 * pad);
     for (let q = 0; q < bw; q++) { g.fillStyle = colormapCss(style.colormap, q / (bw - 1)); g.fillRect(pad + q, by, 1.2, 10); }
-    g.fillStyle = '#3f5b54'; g.font = SHEET_FONT;
+    g.fillStyle = sheet.muted; g.font = SHEET_FONT;
     const d = fieldDef(style.field);
     g.fillText(r ? tick(r[0], r) : 'per-case range', pad, by + 24);
     g.textAlign = 'right'; g.fillText(r ? `${tick(r[1], r)} ${d.unit}`.trim() : '', pad + bw, by + 24);

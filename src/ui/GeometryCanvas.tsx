@@ -359,7 +359,7 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
           <stop offset="100%" stopColor="#ffb45e" stopOpacity="0" />
         </radialGradient>
         <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-          <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1b2c27" strokeWidth="1" />
+          <path d="M 40 0 L 0 0 0 40" fill="none" stroke="var(--window-grid)" strokeWidth="1" />
         </pattern>
         <pattern id="streaks" width={STREAK_W} height={STREAK_H} patternUnits="userSpaceOnUse">
           <image href={streakTile} width={STREAK_W} height={STREAK_H} />
@@ -440,7 +440,7 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
           <path d={innerPath} fill="url(#flowmap)" opacity="0.92" />
         )}
         {profile && (!solution || solution.regime === 'no-flow') && (
-          <path d={innerPath} fill="#22332e" />
+          <path d={innerPath} fill="var(--window-body)" />
         )}
 
         {/* ignition flash at the throat */}
@@ -451,12 +451,12 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
         {/* engine hardware: wall bands, seams, injector head, flange */}
         {profile && (
           <g>
-            <path d={bandTop} fill="url(#metal)" stroke="#101c19" strokeWidth="0.5" />
-            <path d={bandBot} fill="url(#metal)" stroke="#101c19" strokeWidth="0.5" />
+            <path d={bandTop} fill="url(#metal)" stroke="var(--window)" strokeWidth="0.5" />
+            <path d={bandBot} fill="url(#metal)" stroke="var(--window)" strokeWidth="0.5" />
             <path d={seamTop} fill="none" stroke="rgba(10, 20, 17, 0.45)" strokeWidth="1" />
             <path d={seamBot} fill="none" stroke="rgba(10, 20, 17, 0.45)" strokeWidth="1" />
             {/* bright gas-side lip line */}
-            <path d={innerPath} fill="none" stroke="#d5e2d9" strokeWidth="1.2" opacity="0.85" />
+            <path d={innerPath} fill="none" stroke="var(--window-ink)" strokeWidth="1.2" opacity="0.85" />
             {/* injector head plate + bolts */}
             {(() => {
               const rc = profile.r[0] + tw;
@@ -466,17 +466,17 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
                 <g>
                   <rect
                     x={x0v - wPlate} y={cy - rc * k} width={wPlate} height={2 * rc * k}
-                    rx="3" fill="url(#metal)" stroke="#101c19" strokeWidth="0.5"
+                    rx="3" fill="url(#metal)" stroke="var(--window)" strokeWidth="0.5"
                   />
                   {[-0.65, 0, 0.65].map((f) => (
                     <circle key={f} cx={x0v - wPlate / 2} cy={cy + f * rc * k * 0.8}
-                      r="2.4" fill="#22332e" stroke="#7d8c86" strokeWidth="0.8" />
+                      r="2.4" fill="var(--window-body)" stroke="var(--window-muted)" strokeWidth="0.8" />
                   ))}
                   {/* chamber flange ring */}
                   <rect
                     x={x0v + 0.055 * xSpan * k} y={cy - rc * k - 2}
                     width="5" height={2 * rc * k + 4}
-                    rx="2" fill="url(#metal)" stroke="#101c19" strokeWidth="0.5"
+                    rx="2" fill="url(#metal)" stroke="var(--window)" strokeWidth="0.5"
                   />
                 </g>
               );
@@ -488,7 +488,7 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
       {/* centerline: engineering dash-dot */}
       <line
         x1={PAD - 30} y1={cy} x2={VB_W - PAD + 30} y2={cy}
-        stroke="#7a9488" strokeWidth="1" strokeDasharray="18 6 3 6" opacity="0.9"
+        stroke="var(--window-muted)" strokeWidth="1" strokeDasharray="18 6 3 6" opacity="0.9"
       />
 
       {/* throat marker: the label clears the whole engine, a leader drops to the wall */}
@@ -522,14 +522,14 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
       {fire && (
         <text
           x={LX} y={32} fontSize="20" fontWeight="700"
-          fill="#f2bd1d"
+          fill="var(--window-mark)"
         >
           T+{fire.t.toFixed(2)} s, {PHASE_LABEL[fire.phase] ?? fire.phase}
         </text>
       )}
 
       {/* Mach legend, in the corner of the window */}
-      <g fontSize="12" fill="#a9bdb2">
+      <g fontSize="12" fill="var(--window-muted)">
         <text x={LX} y={VB_H - 44}>Mach number</text>
         <rect x={LX} y={VB_H - 37} width="140" height="8" fill="url(#legendGrad)" rx="2" />
         <text x={LX} y={VB_H - 15}>0</text>

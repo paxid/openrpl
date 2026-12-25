@@ -7,13 +7,15 @@
     <meta name="theme-color" content="#c9d8cd" />
     <title>OpenRPL</title>
     <script>
-      // Pick the theme before first paint. Later changes go through src/ui/theme.ts.
+      // Pick the colours before first paint. Later changes go through src/ui/theme.ts.
       (function () {
         var t = null;
         try { t = localStorage.getItem('openrpl-theme-v1'); } catch (e) { /* storage blocked */ }
         if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         document.documentElement.dataset.theme = t;
-        if (t === 'dark') document.querySelector('meta[name="theme-color"]').content = '#22332e';
+        var p = null;
+        try { p = localStorage.getItem('openrpl-palette-v1'); } catch (e) { /* storage blocked */ }
+        document.documentElement.dataset.palette = p || 'green';
       })();
     </script>
   </head>

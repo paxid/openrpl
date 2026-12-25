@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef } from 'react';
 import { FIELDS, fieldDef, type ColormapId, type FieldId, type ScaleKind } from '../physics2d/fields';
 import { COLORMAPS } from './colormaps';
 import type { DisplayState, Overlays, Tool } from './viewer/Viewer';
 import { NumberField } from '../ui/NumberField';
 import { Icon, type IconName } from '../ui/Icon';
+import { Menu } from '../ui/Menu';
 
 export type FitTarget = 'domain' | 'nozzle' | 'plume';
 
@@ -17,28 +18,6 @@ export interface ExportActions {
   openProject(file: File): void;
   dxf(): void;
   report(): void;
-}
-
-function Menu({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btn.current?.focus(); } };
-    document.addEventListener('pointerdown', away);
-    document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
-  }, [open]);
-  return (
-    <div className="menu" ref={ref}>
-      <button ref={btn} className={`chip${open ? ' on' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>{label}<Icon name="down" /></button>
-      {open && <div className={`menu-pop${wide ? ' wide' : ''}`} onClick={(e) => {
-        if ((e.target as HTMLElement).closest('[data-close]')) { btn.current?.focus(); setOpen(false); }
-      }}>{children}</div>}
-    </div>
-  );
 }
 
 const SCALES: { v: ScaleKind; label: string }[] = [

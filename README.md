@@ -77,7 +77,7 @@ chamber pressures, ranked by objective; any candidate opens in the Studio or
 Quasi-1D.
 
 One case (`CaseSpec`) drives every workspace and is saved in browser local storage.
-Panels come in light and dark. The main views also work from the keyboard: in the Studio
+The Colours menu in the header has five palettes, each with light and dark panels. The main views also work from the keyboard: in the Studio
 window the arrow keys pan and + and − zoom; in Quasi-1D, Tab to a wall point, then use
 the arrow keys to move it, Enter to add one and Delete to remove one.
 

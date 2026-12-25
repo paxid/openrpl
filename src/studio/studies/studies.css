@@ -13,8 +13,7 @@
 .study-empty p { margin: 10px 0 18px; font-size: 13px; line-height: 1.6; color: var(--muted); }
 
 .study-gallery { display: grid; gap: 18px 14px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
-.study-card canvas { display: block; width: 100%; height: auto; background: var(--window); border: 2px solid var(--plate); border-radius: 8px; }
-:root[data-theme='dark'] .study-card canvas { border-color: #0b1412; }
+.study-card canvas { display: block; width: 100%; height: auto; background: var(--window); border: 2px solid var(--bezel); border-radius: 8px; }
 .study-card.running canvas { border-color: var(--run); }
 .study-card.error canvas { border-color: var(--bad); }
 .study-card:is(.stopped, .queued) canvas { opacity: 0.6; }

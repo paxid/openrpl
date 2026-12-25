@@ -5,6 +5,7 @@ import type { Mesh } from '../../physics2d/mesh';
 import { colormapLUT } from '../colormaps';
 import { FieldRenderer, type View } from '../viewer/fieldRenderer';
 import { drawAxis, drawBody, drawIsolines, makeVT } from '../viewer/overlays';
+import { windowInk } from '../../ui/theme';
 
 export interface ThumbStyle {
   field: FieldId;
@@ -65,7 +66,7 @@ export function renderThumb(
   const ctx = target.getContext('2d');
   if (!ctx) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#101c19';
+  ctx.fillStyle = windowInk().bg;
   ctx.fillRect(0, 0, bw, bh);
   if (!mesh) return;
   const view = thumbView(mesh);

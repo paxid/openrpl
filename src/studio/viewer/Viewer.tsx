@@ -9,6 +9,7 @@ import {
   makeVT, worldAt, px, py, drawAxis, drawBody, drawMeshLines, drawIsolines, drawStreamlines,
   drawVectors, drawProbes, drawSegment, drawLegend, drawScaleBar, defaultSeeds, sampleField,
 } from './overlays';
+import { hexRgb, usePalette, windowInk } from '../../ui/theme';
 import { colormapLUT } from '../colormaps';
 
 export interface Overlays {
@@ -139,6 +140,7 @@ export function Viewer(
     return view ?? fitDomain(mesh, size.W, size.H);
   }, [mesh, view, size]);
 
+  const palette = usePalette();
   const draw = useCallback(() => {
     const ren = rendererRef.current;
     const oc = overRef.current;
@@ -152,7 +154,7 @@ export function Viewer(
     ctx.clearRect(0, 0, W, H);
     const v = currentView();
     if (!mesh || !v) {
-      ren?.render({ z0: 0, span: 1, rc: 0 }, W, H, dpr, [16, 28, 25]);
+      ren?.render({ z0: 0, span: 1, rc: 0 }, W, H, dpr, hexRgb(windowInk().bg));
       return;
     }
     if (ren && meshRef.current !== mesh) { ren.setMesh(mesh); meshRef.current = mesh; }
@@ -199,7 +201,7 @@ export function Viewer(
       if (o.streamlines) drawStreamlines(ctx, vt, mesh, prims.u, prims.v, defaultSeeds(mesh), 'rgba(235, 240, 255, 0.55)');
       if (o.vectors) drawVectors(ctx, vt, mesh, prims.u, prims.v);
     } else {
-      ren?.render(v, W, H, dpr, [16, 28, 25]);
+      ren?.render(v, W, H, dpr, hexRgb(windowInk().bg));
     }
     if (display.overlays.mesh) drawMeshLines(ctx, vt, mesh);
     drawBody(ctx, vt, mesh, body);
@@ -219,7 +221,7 @@ export function Viewer(
     cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf.current);
-  }, [draw]);
+  }, [draw, palette]);
 
   // expose canvases for export
   useEffect(() => {
