@@ -1,4 +1,3 @@
-import { PROPELLANTS } from '../physics/propellants';
 import type { ResolvedCase, CaseSpec } from './case';
 import { DEFAULT_CUSTOM_POINTS } from './case';
 import type { MeshStats } from '../physics2d/mesh';
@@ -7,6 +6,7 @@ import type { Limiter } from '../physics2d/euler2d';
 import type { Speed } from '../physics2d/sim.worker';
 import { Section, Seg, Num, SliderRow, Toggle, fmt, fmtP, fmtLen } from './ui';
 import { InfoTip } from '../ui/InfoTip';
+import { GasFields } from '../ui/GasFields';
 import { Icon } from '../ui/Icon';
 import { isaAtmosphere } from '../physics/atmosphere';
 
@@ -53,11 +53,6 @@ export function SetupPanel(
     patch((x) => ({ ...x, [key]: { ...(x[key] as object), ...val } }));
   const info = resolved.info;
   const g = c.geometry;
-  const pickPropellant = (id: string) => {
-    const p = PROPELLANTS.find((q) => q.id === id);
-    if (p) set('gas', { propellant: id, gamma: p.gamma, Tc: p.Tc, mw: p.mw });
-    else set('gas', { propellant: 'custom' });
-  };
   const s = c.solver;
   const running = run.status === 'running';
 
@@ -66,19 +61,7 @@ export function SetupPanel(
       <div className="setup-scroll" data-tour="setup">
       <Section id="engine" title="Engine and operating point" defaultOpen
         meta={fmtP(c.operating.P0 * c.operating.throttle)}>
-        <div className="row">
-          <span className="lbl"><label htmlFor="setup-propellant">Propellant</label><InfoTip label="Propellant" text="Sets γ, combustion temperature, and molecular weight. Edit any of them to make a custom gas." /></span>
-          <select id="setup-propellant" value={c.gas.propellant} onChange={(e) => pickPropellant(e.target.value)}>
-            {PROPELLANTS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            <option value="custom">Custom</option>
-          </select>
-        </div>
-        <Num label="γ (Cp/Cv)" value={c.gas.gamma} min={1.05} max={1.67} step={0.01}
-          onCommit={(v) => set('gas', { gamma: v, propellant: 'custom' })} />
-        <Num label="Tc" unit="K" value={c.gas.Tc} min={200} max={4500} step={10}
-          onCommit={(v) => set('gas', { Tc: v, propellant: 'custom' })} />
-        <Num label="Molecular weight" unit="kg/kmol" value={c.gas.mw} min={2} max={60} step={0.1}
-          onCommit={(v) => set('gas', { mw: v, propellant: 'custom' })} />
+        <GasFields id="setup-propellant" gas={c.gas} P0={c.operating.P0} onChange={(gas) => patch((x) => ({ ...x, gas }))} />
         <SliderRow label="Chamber pressure" value={logSlider(c.operating.P0, P0_MIN, P0_MAX)} min={0} max={1} step={0.001}
           display={fmtP(c.operating.P0)} onChange={(t) => set('operating', { P0: fromLog(t, P0_MIN, P0_MAX) })}
           tip="Design chamber stagnation pressure (full throttle). Sizing uses this value." />

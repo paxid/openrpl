@@ -38,8 +38,8 @@ Open the address it prints. A sea-level LOX/RP-1 engine starts running straight 
 
 **Studio** (default): the flowfield is the centre of the app.
 
-- *Setup* (left): six modules. Engine and operating point (propellant, chamber
-  pressure, live throttle, ambient pressure with standard-atmosphere presets), sizing
+- *Setup* (left): six modules. Engine and operating point (propellant, mixture
+  ratio, efficiency, chamber pressure, live throttle, ambient pressure with standard-atmosphere presets), sizing
   by throat, thrust or mass flow, nozzle and chamber (Rao bell, conical, or the
   custom spline), mesh (Fast, Fine, Ultra or custom), boundary conditions (ramped or
   impulsive start), and solver (HLLC or Rusanov, MUSCL limiters, SSP-RK2/3, transient
@@ -119,23 +119,40 @@ chamber fill/blowdown for the static-fire animation. Verified against NACA 1135
 values and hand calculations (sea-level acceptance: LOX/RP-1-class gas at
 Pc = 7 MPa, ε = 16 gives F ≈ 21.5 kN, Isp ≈ 283 s, c* ≈ 1773 m/s).
 
+### Combustion data
+
+Ten propellant pairs use a table made with [NASA CEA](https://github.com/nasa/cea):
+shifting-equilibrium chamber temperature, c* and vacuum Isp against mixture ratio and
+chamber pressure (0.1 to 30 MPa). The flow solvers need one fixed gas, so each point is
+fitted with a γ and molecular weight that reproduce CEA's c* exactly and its vacuum
+Isp to about 1 % for area ratios from 5 to 150. `scripts/combustion_table.py`
+regenerates the table. Solids, monopropellants and cold gases keep fixed typical values.
+
+CEA assumes no losses. Ten published engines (F-1, RD-180, RS-25, RL10A-3-3A, J-2,
+Vulcain 2, RD-0120, AJ10-118K, Aestus, Shuttle OMS) deliver 91 to 98 % of its vacuum
+Isp, so new cases start at 95 % efficiency. At that setting the quasi-1D model is
+within 5 % of all ten, and `src/physics/combustion.test.ts` holds it there. Cases saved
+before this data existed keep their own numbers.
+
 ## Limitations
 
 Preliminary-design fidelity. The 2D solver is inviscid (no boundary layer, so it
-screens for separation but cannot show it), calorically perfect and frozen (fixed γ,
-no CEA coupling; propellant presets are representative values), with hard vacuum
-represented by 100 Pa ambient. Steady runs with a plume attached stall at 1.5–2
+screens for separation but cannot show it), calorically perfect (one γ through the
+whole flow, so local temperatures are approximate even though c* and Isp follow CEA),
+with hard vacuum represented by 100 Pa ambient. Efficiency is one number for all
+losses, not a model of them. Steady runs with a plume attached stall at 1.5–2
 decades because plume shear layers are genuinely unsteady; Studies uses a
 thrust and mass-flow plateau instead. The GPU path is single precision and does not
 run the viscous model (that falls back to the CPU). Numbers require qualified review
 before any hardware decision.
 
-On one Windows GPU, the 24 km case of the default altitude study returned no result.
+Runs above roughly 21 km can diverge at start-up on the Fast mesh at the default CFL,
+so the 24 and 30 km cases of the default altitude study may return no result.
 
 ## Development
 
 ```bash
-npm test         # 182 tests (Vitest)
+npm test         # 229 tests (Vitest)
 npm run build    # static production build in dist/
 ```
 

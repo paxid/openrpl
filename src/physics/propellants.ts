@@ -1,6 +1,9 @@
 export interface Propellant { id: string; name: string; gamma: number; Tc: number; mw: number }
 
-/** Representative CEA-order-of-magnitude combustion properties (editable in UI). */
+/**
+ * Fixed representative numbers. Pairs that have a table in combustionTable.ts
+ * use NASA CEA data instead; these values remain only for older saved cases.
+ */
 export const PROPELLANTS: Propellant[] = [
   { id: 'lox-rp1', name: 'LOX / RP-1', gamma: 1.22, Tc: 3670, mw: 23.3 },
   { id: 'lox-lh2', name: 'LOX / LH2', gamma: 1.26, Tc: 3540, mw: 13.5 },

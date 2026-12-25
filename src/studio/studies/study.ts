@@ -1,4 +1,5 @@
 import type { CaseSpec } from '../case';
+import { syncCase } from '../case';
 import { toCsv } from '../../export/csv';
 import { isaAtmosphere } from '../../physics/atmosphere';
 
@@ -111,7 +112,7 @@ export interface StudyCase { index: number; value: number; label: string; c: Cas
 export function studyCases(base: CaseSpec, spec: StudySpec): StudyCase[] {
   const def = studyParam(spec.param);
   return studyValues(spec).map((value, index) => {
-    const swept = def.apply(structuredClone(base), value);
+    const swept = syncCase(def.apply(structuredClone(base), value));
     const label = def.fmt(value);
     return {
       index, value, label,

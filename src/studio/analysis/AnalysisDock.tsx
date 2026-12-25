@@ -1,3 +1,4 @@
+import { flowT0 } from '../../physics/combustion';
 import { useMemo, useState } from 'react';
 import type { ResolvedCase, CaseSpec } from '../case';
 import type { RunMeta } from '../runtime';
@@ -256,7 +257,7 @@ export function AnalysisDock(
           <table className="tbl">
             <thead><tr><th>Boundary</th><th>Condition</th><th>Values</th></tr></thead>
             <tbody>
-              <tr><td>Injector face (inlet)</td><td>Total-pressure reservoir</td><td>P0 {fmtP(c.operating.P0 * c.operating.throttle)}, T0 {c.gas.Tc.toFixed(0)} K, axial inflow{c.bc.start === 'ramp' && mode === 'transient' ? `, ramped over ${(c.bc.rampTime * 1000).toFixed(2)} ms` : ''}</td></tr>
+              <tr><td>Injector face (inlet)</td><td>Total-pressure reservoir</td><td>P0 {fmtP(c.operating.P0 * c.operating.throttle)}, T0 {flowT0(c.gas).toFixed(0)} K, axial inflow{c.bc.start === 'ramp' && mode === 'transient' ? `, ramped over ${(c.bc.rampTime * 1000).toFixed(2)} ms` : ''}</td></tr>
               <tr><td>Nozzle wall</td><td>{c.solver.model === 'viscous' ? 'No-slip, adiabatic (viscous-lite)' : 'Slip (inviscid)'}</td><td>Exact contour (body-fitted)</td></tr>
               <tr><td>{c.mesh.body === 'base' ? 'Base face' : 'Nozzle exterior'}</td><td>Slip wall</td><td>{c.mesh.body === 'base' ? 'Flat base at the exit plane' : 'Thin shell, open air outside'}</td></tr>
               <tr><td>Axis</td><td>Symmetry</td><td>Zero-area faces; v odd, others even</td></tr>
@@ -278,7 +279,7 @@ export function AnalysisDock(
               <tr><td>Case hash</td><td>{meta?.caseHash ?? '—'}{stale ? ' (stale)' : ''}</td></tr>
               <tr><td>Run started</td><td>{meta ? meta.startedAt.toLocaleString() : '—'}</td></tr>
               <tr><td>Iterations / simulated time</td><td>{frame ? `${frame.steps.toLocaleString()} / ${(frame.t * 1000).toFixed(4)} ms` : '—'}</td></tr>
-              <tr><td>Thermochemistry</td><td>Calorically perfect gas: γ {c.gas.gamma}, Tc {c.gas.Tc} K, M {c.gas.mw} kg/kmol ({c.gas.propellant})</td></tr>
+              <tr><td>Thermochemistry</td><td>{c.gas.of !== undefined ? 'Fixed gas fitted to NASA CEA equilibrium' : 'Calorically perfect gas'}: γ {c.gas.gamma}, Tc {c.gas.Tc} K, M {c.gas.mw} kg/kmol ({c.gas.propellant}{c.gas.of !== undefined ? `, O/F ${c.gas.of}` : ''}), efficiency {(100 * (c.gas.efficiency ?? 1)).toFixed(0)} %</td></tr>
               <tr><td>Fields available</td><td>{FIELDS.length} derived from (ρ, ρu, ρv, E)</td></tr>
               <tr><td>Status</td><td>{meta ? `${meta.status}${meta.doneReason ? ` (${meta.doneReason})` : ''}${meta.error ? `: ${meta.error}` : ''}` : 'Not run'}</td></tr>
             </tbody>

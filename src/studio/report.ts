@@ -4,6 +4,7 @@ import type { FlowState } from '../physics2d/fields';
 import type { MeshStats } from '../physics2d/mesh';
 import { centerlineProfile, wallProfile } from '../physics2d/analysis';
 import { SOLVER_VERSION, MIN_AMBIENT_P } from '../physics2d/euler2d';
+import { flowT0 } from '../physics/combustion';
 import { PROPELLANTS } from '../physics/propellants';
 import { solveHash } from './case';
 import { verification } from './verification';
@@ -241,9 +242,11 @@ ${contourSvg(resolved.polyline)}
 <div class="two">
 <table>
   ${row('Propellant', escapeHtml(prop))}
-  ${row('γ', num(c.gas.gamma, 3))}
+  ${c.gas.of !== undefined ? row('Mixture ratio O/F', num(c.gas.of, 3)) : ''}
+  ${row('γ', num(c.gas.gamma, 4))}
   ${row('Chamber temperature', `${c.gas.Tc.toFixed(0)} K`)}
-  ${row('Molecular weight', `${num(c.gas.mw, 3)} kg/kmol`)}
+  ${row('Molecular weight', `${num(c.gas.mw, 4)} kg/kmol`)}
+  ${row('Efficiency', `${num(100 * (c.gas.efficiency ?? 1), 3)} %`, (c.gas.efficiency ?? 1) < 1 ? `flow runs at ${flowT0(c.gas).toFixed(0)} K` : 'loss-free')}
 </table>
 <table>
   ${row('Chamber pressure', pres(c.operating.P0 * c.operating.throttle), c.operating.throttle !== 1 ? `${(c.operating.throttle * 100).toFixed(0)} % of ${pres(c.operating.P0)}` : '')}
@@ -271,7 +274,7 @@ ${v && oneD ? `<table class="grid">
   ${row('Flux / reconstruction', `${c.solver.flux.toUpperCase()} · ${c.solver.order === 1 ? '1st order' : `MUSCL ${c.solver.limiter}`}`)}
   ${row('Time integration', `SSP-RK${c.solver.rk} · CFL ${c.solver.cfl}`)}
   ${row('Mode', c.solver.mode === 'steady' ? 'Steady (local time step)' : 'Transient (global time step)')}
-  ${row('Thermochemistry', 'Calorically perfect gas, frozen')}
+  ${row('Thermochemistry', c.gas.of !== undefined ? 'One fixed gas fitted to NASA CEA shifting equilibrium' : 'Calorically perfect gas, frozen')}
 </table>
 <table>
   ${row('Mesh', stats ? `${stats.cells.toLocaleString()} cells (${stats.fluidCells.toLocaleString()} fluid)` : '—')}

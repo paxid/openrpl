@@ -3,6 +3,8 @@ import {
   DEFAULT_CASE, resolveCase, simConfigOf, solveHash, parseCase, parseProject, projectFile,
   meshSpecOf, runLimits, type CaseSpec,
 } from './case';
+import { pickGas } from '../physics/combustion';
+import { studyCases, DEFAULT_STUDY } from './studies/study';
 import { screenSeparation, separationThreshold } from '../physics/separation';
 
 const withCase = (patch: (c: CaseSpec) => void): CaseSpec => {
@@ -116,5 +118,36 @@ describe('separation criteria', () => {
     const x = [0, 1, 2, 3], p = [5e5, 2e5, 5e4, 2e4], M = [1.1, 2, 3, 3.5];
     expect(screenSeparation(x, p, M, 101325, 'summerfield').x).toBe(3);
     expect(screenSeparation(x, p, M, 0, 'summerfield').separates).toBe(false);
+  });
+});
+
+describe('combustion data in a case', () => {
+  const old = { ...structuredClone(DEFAULT_CASE), gas: { propellant: 'lox-rp1', gamma: 1.22, Tc: 3670, mw: 23.3 } };
+
+  it('a case saved before mixture ratios keeps its numbers, results and hash', () => {
+    const c = parseCase(JSON.parse(JSON.stringify(old)))!;
+    expect(c.gas).toMatchObject(old.gas);
+    expect(c.gas.of).toBeUndefined();
+    expect(simConfigOf(c).T0).toBe(3670);
+    expect(solveHash(c)).toBe(solveHash(old));
+    expect(resolveCase(c).oneD!.isp).toBeCloseTo(282.25, 1);
+  });
+
+  it('round-trips mixture ratio and efficiency, and rejects nonsense', () => {
+    const c = withCase((c) => { c.gas = { ...pickGas('lox-lh2', 7e6)!, efficiency: 0.9 }; });
+    expect(parseCase(JSON.parse(JSON.stringify(c)))).toEqual(c);
+    expect(parseCase({ ...c, gas: { ...c.gas, efficiency: 0 } })).toBeNull();
+    expect(parseCase({ ...c, gas: { ...c.gas, of: 'x' } })).toBeNull();
+  });
+
+  it('efficiency scales Isp and leaves thrust alone', () => {
+    const at = (efficiency: number) => resolveCase(withCase((c) => { c.gas.efficiency = efficiency; c.operating.Pa = 0; })).oneD!;
+    expect(at(0.9).isp / at(1).isp).toBeCloseTo(0.9, 6);
+    expect(at(0.9).thrust / at(1).thrust).toBeCloseTo(1, 6);
+  });
+
+  it('a chamber-pressure study gives each case its own gas', () => {
+    const cs = studyCases(DEFAULT_CASE, { ...DEFAULT_STUDY, param: 'P0', from: 1, to: 20, count: 2 });
+    expect(cs[1].c.gas.Tc).toBeGreaterThan(cs[0].c.gas.Tc);
   });
 });

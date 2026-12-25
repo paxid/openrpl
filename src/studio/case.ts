@@ -5,6 +5,7 @@ import { conicalPreset } from '../physics/geometry';
 import {
   contourGeometry, DEFAULT_CONTOUR, type ContourInfo, type ContourSpec,
 } from '../physics/contour';
+import { flowT0, pickGas, syncGas, type GasSpec } from '../physics/combustion';
 import { screenSeparation, type SeparationResult } from '../physics/separation';
 import { DEFAULT_MESH, MESH_PRESETS, type MeshPreset, type MeshSpec } from '../physics2d/mesh';
 import type { FluxScheme, Limiter, RunMode, SimConfig } from '../physics2d/euler2d';
@@ -16,7 +17,7 @@ import type { FluxScheme, Limiter, RunMode, SimConfig } from '../physics2d/euler
 export interface CaseSpec {
   version: 1;
   name: string;
-  gas: { propellant: string; gamma: number; Tc: number; mw: number };
+  gas: GasSpec;
   operating: { P0: number; Pa: number; Ta: number; throttle: number };
   sizing: { mode: 'throat' | 'thrust' | 'mdot'; throatDiameter: number; thrust: number; mdot: number };
   geometry: ContourSpec;
@@ -43,7 +44,7 @@ export interface CaseSpec {
 export const DEFAULT_CASE: CaseSpec = {
   version: 1,
   name: 'LOX/RP-1 sea-level bell',
-  gas: { propellant: 'lox-rp1', gamma: 1.22, Tc: 3670, mw: 23.3 },
+  gas: pickGas('lox-rp1', 7e6)!,
   operating: { P0: 7e6, Pa: 101325, Ta: 300, throttle: 1 },
   sizing: { mode: 'throat', throatDiameter: 0.05, thrust: 25000, mdot: 8 },
   geometry: { ...DEFAULT_CONTOUR, family: 'bell', expansionRatio: 12 },
@@ -70,7 +71,7 @@ export interface ResolvedCase {
 }
 
 const gasInputs = (c: CaseSpec, P0: number) => ({
-  P0, T0: c.gas.Tc, gamma: c.gas.gamma, mw: c.gas.mw, Pa: c.operating.Pa,
+  P0, T0: flowT0(c.gas), gamma: c.gas.gamma, mw: c.gas.mw, Pa: c.operating.Pa,
 });
 
 /** Throat radius from the sizing mode (thrust and mass flow scale with Rt²). */
@@ -89,6 +90,12 @@ function sizedThroatRadius(c: CaseSpec): { Rt: number; note: string } {
   if (!(s.mdot > 0)) return { Rt: c.sizing.throatDiameter / 2, note: 'Sizing skipped: no mass flow' };
   const Rt = Math.sqrt(c.sizing.mdot / s.mdot);
   return { Rt, note: `Sized for ${c.sizing.mdot.toFixed(2)} kg/s → throat ⌀${(Rt * 2000).toFixed(1)} mm` };
+}
+
+/** Table-driven gas numbers follow the design chamber pressure and mixture ratio. */
+export function syncCase(c: CaseSpec): CaseSpec {
+  const gas = syncGas(c.gas, c.operating.P0);
+  return gas === c.gas ? c : { ...c, gas };
 }
 
 export function resolveCase(c: CaseSpec): ResolvedCase {
@@ -115,7 +122,7 @@ export function meshSpecOf(c: CaseSpec): MeshSpec {
 export function simConfigOf(c: CaseSpec): SimConfig {
   return {
     gamma: c.gas.gamma, R: RU / c.gas.mw,
-    P0: c.operating.P0 * c.operating.throttle, T0: c.gas.Tc,
+    P0: c.operating.P0 * c.operating.throttle, T0: flowT0(c.gas),
     Pa: c.operating.Pa, Ta: c.operating.Ta,
     viscous: c.solver.model === 'viscous',
     kinematicViscosity: c.solver.kinematicViscosity,
@@ -160,7 +167,8 @@ export function parseCase(raw: unknown): CaseSpec | null {
     ...DEFAULT_CASE,
     ...v,
     version: 1,
-    gas: { ...DEFAULT_CASE.gas, ...(v.gas ?? {}) },
+    // saved without a mixture ratio or efficiency: keep its own numbers, loss-free as before
+    gas: v.gas ? { ...DEFAULT_CASE.gas, of: undefined, efficiency: undefined, ...v.gas } : DEFAULT_CASE.gas,
     operating: { ...DEFAULT_CASE.operating, ...(v.operating ?? {}) },
     sizing: { ...DEFAULT_CASE.sizing, ...(v.sizing ?? {}) },
     geometry: { ...DEFAULT_CASE.geometry, ...(v.geometry ?? {}) },
@@ -173,6 +181,10 @@ export function parseCase(raw: unknown): CaseSpec | null {
     merged.operating.Ta, merged.operating.throttle, merged.geometry.expansionRatio,
   ];
   if (!nums.every(isNum)) return null;
+  const { of, efficiency } = merged.gas;
+  if (of !== undefined && !isNum(of)) return null;
+  if (efficiency !== undefined && !(isNum(efficiency) && efficiency > 0 && efficiency <= 1)) return null;
+  merged.gas = syncGas(merged.gas, merged.operating.P0);
   if (merged.geometry.family === 'custom' && !Array.isArray(merged.geometry.customPoints)) {
     merged.geometry.customPoints = DEFAULT_CUSTOM_POINTS;
   }

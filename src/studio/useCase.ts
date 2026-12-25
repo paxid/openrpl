@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ControlPoint } from '../physics/geometry';
-import { DEFAULT_CASE, parseCase, resolveCase, type CaseSpec, type ResolvedCase } from './case';
+import { DEFAULT_CASE, parseCase, resolveCase, syncCase, type CaseSpec, type ResolvedCase } from './case';
 
 export const CASE_KEY = 'openrpl-case-v1';
 const LEGACY_KEY = 'openrpl-workbench-v1';
@@ -22,12 +22,12 @@ export function caseWithCustomPoints(c: CaseSpec, points: ControlPoint[]): CaseS
   };
 }
 
-interface LegacyGas { propellant: string; gamma: number; Tc: number; mw: number; P0: number; Pa: number }
+interface LegacyGas { propellant: string; gamma: number; Tc: number; mw: number; P0: number; Pa: number; of?: number; efficiency?: number }
 
 function fromLegacy(gas: LegacyGas, points: unknown, throttle?: number): CaseSpec {
   let c: CaseSpec = {
     ...DEFAULT_CASE,
-    gas: { propellant: gas.propellant, gamma: gas.gamma, Tc: gas.Tc, mw: gas.mw },
+    gas: { propellant: gas.propellant, gamma: gas.gamma, Tc: gas.Tc, mw: gas.mw, of: gas.of, efficiency: gas.efficiency },
     operating: { ...DEFAULT_CASE.operating, P0: gas.P0, Pa: gas.Pa, throttle: throttle ?? 1 },
   };
   if (validPoints(points)) c = caseWithCustomPoints(c, points);
@@ -56,7 +56,7 @@ function loadInitial(): CaseSpec {
 /** The single persisted case plus its resolved geometry and quasi-1D solution. */
 export function useCase(): { c: CaseSpec; patch(fn: (c: CaseSpec) => CaseSpec): void; resolved: ResolvedCase } {
   const [c, setC] = useState<CaseSpec>(loadInitial);
-  const patch = useCallback((fn: (c: CaseSpec) => CaseSpec) => setC((x) => fn(x)), []);
+  const patch = useCallback((fn: (c: CaseSpec) => CaseSpec) => setC((x) => syncCase(fn(x))), []);
 
   useEffect(() => {
     // a handed-over candidate is applied once; a reload restores the user's edits

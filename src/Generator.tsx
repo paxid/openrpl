@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { combustionTable, TYPICAL_EFFICIENCY } from './physics/combustion';
 import { PROPELLANTS } from './physics/propellants';
 import {
   ATMOSPHERES, PRESSURE_STEPS, SEARCH_POINTS, SHAPES, optimize,
-  type Candidate, type Goal, type RunConfig,
+  type Candidate, type Goal, type RunConfig, missionGas,
 } from './physics/synthesis';
 import { fmtForce, fmtNum, fmtPressure } from './ui/format';
 import { MACH_SCALE_MAX, sectionColor } from './ui/colormap';
@@ -106,13 +107,21 @@ export default function Generator() {
   useEffect(() => { document.title = 'Synthesis | OpenRPL'; }, []);
   const [goal, setGoal] = useState<Goal>('balanced');
   const [propellant, setPropellant] = useState('lox-rp1');
+  const [of, setOf] = useState(combustionTable('lox-rp1')?.ofDefault);
+  const [efficiency, setEfficiency] = useState(TYPICAL_EFFICIENCY);
+  const pickPropellant = (id: string) => {
+    const t = combustionTable(id);
+    setPropellant(id);
+    setOf(t?.ofDefault);
+    setEfficiency(t ? TYPICAL_EFFICIENCY : 1);
+  };
   const [atmosphere, setAtmosphere] = useState('Sea level');
   const [targetThrustKn, setTargetThrustKn] = useState(25);
   const [maxPressureMpa, setMaxPressureMpa] = useState(8);
   const [maxThroatMm, setMaxThroatMm] = useState(90);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [run, setRun] = useState<RunConfig>({
-    id: 1, goal: 'balanced', propellant: 'lox-rp1', atmosphere: 'Sea level',
+    id: 1, goal: 'balanced', propellant, of, efficiency, atmosphere: 'Sea level',
     targetThrustKn: 25, maxPressureMpa: 8, maxThroatMm: 90,
   });
   const atmosphereInfo = ATMOSPHERES.find((item) => item.name === run.atmosphere) ?? ATMOSPHERES[0];
@@ -123,7 +132,7 @@ export default function Generator() {
   const submit = () => {
     setSelectedIndex(0);
     setRun((current) => ({
-      id: current.id + 1, goal, propellant, atmosphere,
+      id: current.id + 1, goal, propellant, of, efficiency, atmosphere,
       targetThrustKn, maxPressureMpa, maxThroatMm,
     }));
   };
@@ -137,10 +146,7 @@ export default function Generator() {
     localStorage.setItem(GENERATED_KEY, JSON.stringify({
       points: scaledPoints,
       gas: {
-        propellant: selectedPropellant.id,
-        gamma: selectedPropellant.gamma,
-        Tc: selectedPropellant.Tc,
-        mw: selectedPropellant.mw,
+        ...missionGas(run, selected.pressure),
         P0: selected.pressure,
         Pa: atmosphereInfo.pressure,
       },
@@ -155,9 +161,10 @@ export default function Generator() {
     if (matchMedia('(max-width: 1000px)').matches) mainRef.current?.scrollIntoView({ block: 'start' });
   };
 
-  const edited = goal !== run.goal || propellant !== run.propellant || atmosphere !== run.atmosphere
+  const edited = goal !== run.goal || propellant !== run.propellant || of !== run.of || efficiency !== run.efficiency || atmosphere !== run.atmosphere
     || targetThrustKn !== run.targetThrustKn || maxPressureMpa !== run.maxPressureMpa || maxThroatMm !== run.maxThroatMm;
-  const gas = PROPELLANTS.find((item) => item.id === propellant);
+  const table = combustionTable(propellant);
+  const gas = missionGas({ propellant, of, efficiency }, maxPressureMpa * 1e6);
   const s = selected?.solution;
   const regime = s?.regime.replaceAll('-', ' ');
 
@@ -178,11 +185,17 @@ export default function Generator() {
             <h2 className="subhead">Engine</h2>
             <div className="row">
               <label className="lbl" htmlFor="propellant">Propellant</label>
-              <select id="propellant" value={propellant} onChange={(event) => setPropellant(event.target.value)}>
+              <select id="propellant" value={propellant} onChange={(event) => pickPropellant(event.target.value)}>
                 {PROPELLANTS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </div>
-            <p className="note">γ {fmtNum(gas?.gamma ?? 0, 2)}, Tc {fmtNum(gas?.Tc ?? 0, 0)} K, molecular weight {fmtNum(gas?.mw ?? 0, 1)}</p>
+            {table && of !== undefined && (
+              <Num label="Mixture ratio" value={of} min={table.ofMin} max={table.ofMax} step={0.1} onCommit={setOf}
+                tip="Oxidiser mass burned per unit of fuel mass. Gas properties come from NASA CEA at this ratio and each chamber pressure searched." />
+            )}
+            <Num label="Efficiency" unit="%" scale={100} value={efficiency} min={0.5} max={1} step={1} onCommit={setEfficiency}
+              tip="Share of the ideal exhaust speed the engine delivers. Real engines manage roughly 91 to 98 %." />
+            <p className="note">γ {fmtNum(gas.gamma, 2)}, Tc {fmtNum(gas.Tc, 0)} K, molecular weight {fmtNum(gas.mw, 1)}{table ? ' at the pressure ceiling' : ''}</p>
             <div className="row">
               <label className="lbl" htmlFor="atmosphere">Environment</label>
               <select id="atmosphere" value={atmosphere} onChange={(event) => setAtmosphere(event.target.value)}>

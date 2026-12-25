@@ -11,6 +11,7 @@ import {
   type ControlPoint,
   type Profile,
 } from './geometry';
+import { flowT0, pickGas, syncGas, type GasSpec } from './combustion';
 import { PROPELLANTS } from './propellants';
 
 /*
@@ -43,6 +44,9 @@ export interface RunConfig {
   id: number;
   goal: Goal;
   propellant: string;
+  /** mixture ratio; missing uses the propellant's starting value */
+  of?: number;
+  efficiency?: number;
   atmosphere: string;
   targetThrustKn: number;
   maxPressureMpa: number;
@@ -108,8 +112,17 @@ export function evaluateCandidate(
   return { score, fit };
 }
 
+/** Combustion gas of a mission at one chamber pressure (Pa). */
+export function missionGas(run: Pick<RunConfig, 'propellant' | 'of' | 'efficiency'>, P0: number): GasSpec {
+  const gas = pickGas(run.propellant, P0) ?? pickGas(PROPELLANTS[0].id, P0)!;
+  return syncGas({
+    ...gas,
+    ...(gas.of !== undefined && run.of !== undefined ? { of: run.of } : {}),
+    ...(run.efficiency !== undefined ? { efficiency: run.efficiency } : {}),
+  }, P0);
+}
+
 export function optimize(run: RunConfig, ambientPressure: number): Candidate[] {
-  const propellant = PROPELLANTS.find((item) => item.id === run.propellant) ?? PROPELLANTS[0];
   const targetThrust = Math.max(100, run.targetThrustKn * 1000);
   const maxPressure = Math.max(2e5, run.maxPressureMpa * 1e6);
   const maxThroat = Math.max(5, run.maxThroatMm);
@@ -121,11 +134,12 @@ export function optimize(run: RunConfig, ambientPressure: number): Candidate[] {
 
     for (let step = 0; step < PRESSURE_STEPS; step++) {
       const pressure = Math.max(2e5, maxPressure * (0.16 + 0.84 * step / (PRESSURE_STEPS - 1)));
+      const gas = missionGas(run, pressure);
       const raw = solveEngine(geometry.profile, {
         P0: pressure,
-        T0: propellant.Tc,
-        gamma: propellant.gamma,
-        mw: propellant.mw,
+        T0: flowT0(gas),
+        gamma: gas.gamma,
+        mw: gas.mw,
         Pa: ambientPressure,
       });
       if (raw.thrust <= 0 || raw.regime === 'no-flow' || raw.regime === 'unchoked') continue;

@@ -1,3 +1,4 @@
+import { flowT0 } from '../physics/combustion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ControlPoint } from '../physics/geometry';
 import { solveEngine, type EngineSolution } from '../physics/engine';
@@ -54,7 +55,7 @@ export function Quasi1DView(
 
   const geometry = resolved.geometry;
   const gas: GasState = {
-    propellant: c.gas.propellant, gamma: c.gas.gamma, Tc: c.gas.Tc, mw: c.gas.mw,
+    ...c.gas,
     P0: c.operating.P0, Pa: c.operating.Pa,
   };
   const throttle = c.operating.throttle;
@@ -70,11 +71,7 @@ export function Quasi1DView(
     return handlesFromPolyline(resolved.polyline);
   }, [c.geometry.family, c.geometry.customPoints, resolved.throatRadius, resolved.polyline]);
 
-  const setGas = (g: GasState) => patch((x) => ({
-    ...x,
-    gas: { propellant: g.propellant, gamma: g.gamma, Tc: g.Tc, mw: g.mw },
-    operating: { ...x.operating, P0: g.P0, Pa: g.Pa },
-  }));
+  const setGas = ({ P0, Pa, ...gas }: GasState) => patch((x) => ({ ...x, gas, operating: { ...x.operating, P0, Pa } }));
   const setPoints = (pts: ControlPoint[]) => {
     setReplaced(null);
     patch((x) => caseWithCustomPoints(x, pts));
@@ -107,7 +104,7 @@ export function Quasi1DView(
     const g = gasRef.current;
     const ramp = Math.min(3, Math.max(0.8, 0.18 * burnTime));
     const tl = simulateFiring(geoRef.current.profile, {
-      T0: g.Tc, gamma: g.gamma, mw: g.mw, Pa: g.Pa, PcTarget: g.P0 * throttleRef.current,
+      T0: flowT0(g), gamma: g.gamma, mw: g.mw, Pa: g.Pa, PcTarget: g.P0 * throttleRef.current,
     }, { igniteAt: 0.3, rampDuration: ramp, holdDuration: Math.max(0.5, burnTime - ramp), cutoffRamp: 0.15, tail: 1.0 });
     setTrace([]);
     fireRef.current = { tl, start: performance.now(), timer: 0, lastTrace: -Infinity };
@@ -126,7 +123,7 @@ export function Quasi1DView(
       const geo = geoRef.current;
       if (geo.ok) {
         const g2 = gasRef.current;
-        const s = solveEngine(geo.profile, { P0: Math.max(pc, 1), T0: g2.Tc, gamma: g2.gamma, mw: g2.mw, Pa: g2.Pa });
+        const s = solveEngine(geo.profile, { P0: Math.max(pc, 1), T0: flowT0(g2), gamma: g2.gamma, mw: g2.mw, Pa: g2.Pa });
         setLive({ pc, t, phase: phaseOf(f.tl, t), solution: s });
         if (t - f.lastTrace >= 0.1) {
           f.lastTrace = t;

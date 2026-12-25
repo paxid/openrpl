@@ -1,16 +1,14 @@
-import { PROPELLANTS } from '../physics/propellants';
 import {
   conicalPreset, bellPreset, vacuumBellPreset, compactPreset,
   dualBellPreset, longConicalPreset, microPreset, type ControlPoint,
 } from '../physics/geometry';
 import { fmtPressure } from './format';
+import type { GasSpec } from '../physics/combustion';
+import { GasFields } from './GasFields';
 import { InfoTip } from './InfoTip';
-import { Num, SliderRow } from '../studio/ui';
+import { SliderRow } from '../studio/ui';
 
-export interface GasState {
-  propellant: string; gamma: number; Tc: number; mw: number;
-  P0: number; Pa: number;
-}
+export interface GasState extends GasSpec { P0: number; Pa: number }
 
 interface Props {
   gas: GasState;
@@ -59,29 +57,11 @@ export function ControlPanel(
 ) {
   const set = (patch: Partial<GasState>) => onChange({ ...gas, ...patch });
 
-  const setGas = (key: 'gamma' | 'Tc' | 'mw', v: number) => set({ [key]: v, propellant: 'custom' });
-
-  const pickPropellant = (id: string) => {
-    const p = PROPELLANTS.find((q) => q.id === id);
-    if (p) set({ propellant: id, gamma: p.gamma, Tc: p.Tc, mw: p.mw });
-    else set({ propellant: 'custom' });
-  };
-
   return (
     <aside className="setup" aria-label="Engine controls">
       <div className="setup-scroll"><div className="setup-pad">
         <h2 className="subhead">Gas</h2>
-        <div className="row" data-tour="propellant">
-          <span className="lbl"><label htmlFor="q1d-propellant">Propellant</label>
-            <InfoTip label="Propellant" text="Sets the three gas properties the whole simulation runs on: γ (how springy the gas is when compressed), Tc (combustion temperature), and M (molecular weight: lighter gas leaves faster, which is why hydrogen wins on efficiency)." /></span>
-          <select id="q1d-propellant" value={gas.propellant} onChange={(e) => pickPropellant(e.target.value)}>
-            {PROPELLANTS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            <option value="custom">Custom</option>
-          </select>
-        </div>
-        <Num label="γ (Cp/Cv)" value={gas.gamma} min={1.05} max={1.67} step={0.01} onCommit={(v) => setGas('gamma', v)} />
-        <Num label="Tc" unit="K" value={gas.Tc} min={200} max={4500} step={10} onCommit={(v) => setGas('Tc', v)} />
-        <Num label="Molecular weight" unit="kg/kmol" value={gas.mw} min={2} max={60} step={0.1} onCommit={(v) => setGas('mw', v)} />
+        <GasFields id="q1d-propellant" gas={gas} P0={gas.P0} onChange={(g) => onChange({ ...g, P0: gas.P0, Pa: gas.Pa })} />
 
         <h2 className="subhead">Operating point</h2>
         <div data-tour="pc">

@@ -20,7 +20,7 @@ export const QUASI1D_STEPS: TourStep[] = [
   {
     target: '[data-tour="propellant"]',
     title: "What's burning",
-    body: 'Each preset sets three numbers: combustion temperature Tc, molecular weight M, and γ (how springy the gas is). Lighter, hotter gas leaves faster, which is why hydrogen engines top the efficiency charts. Edit any field to make a custom gas.',
+    body: 'The propellant and mixture ratio set three numbers from NASA combustion data: temperature Tc, molecular weight M, and γ (how springy the gas is). Lighter, hotter gas leaves faster, which is why hydrogen engines top the efficiency charts. Type over any of the three to make a custom gas.',
   },
   {
     target: '[data-tour="pc"]',
