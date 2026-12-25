@@ -219,6 +219,7 @@ export class WebGpuBackend implements SolverBackend {
     };
     bind('primInit', 'primInit', [b.P, b.U, b.W, b.dtl, b.cellA, b.flags, b.colG, b.U0]);
     bind('prim', 'prim', [b.P, b.U, b.W, b.dtl, b.cellA, b.flags, b.colG]);
+    bind('limitDt', 'limitDt', [b.P, b.W, b.dtl, b.cellA, b.flags, b.colG]);
     bind('reduceDt1', 'reduceDt1', [b.P, b.dtl, b.flags, b.part]);
     bind('reduceDt2', 'reduceDt2', [b.P, b.part, b.G]);
     bind('slopes', 'slopes', [b.P, b.W, b.sz, b.sr, b.flags, b.cellA, b.colG]);
@@ -247,6 +248,7 @@ export class WebGpuBackend implements SolverBackend {
 
   private rhs(pass: GPUComputePassEncoder): void {
     const { nx, ny } = this.mesh;
+    if (this.cfg.mode === 'steady') this.run(pass, 'limitDt', 'limitDt', this.n);
     this.run(pass, 'slopes', 'slopes', this.n);
     this.run(pass, 'fluxAxial', 'fluxAxial', (nx + 1) * ny);
     this.run(pass, 'fluxRadial', 'fluxRadial', nx * (ny + 1));

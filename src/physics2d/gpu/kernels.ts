@@ -8,6 +8,8 @@
  * the bindings it uses, which keeps 'auto' pipeline layouts unambiguous.
  */
 
+import { FILL_MAX, FILL_TARGET } from '../euler2d';
+
 export const WG = 128;          // cell / face kernels
 export const RED_WG = 256;      // reductions
 export const RED_GROUPS = 256;  // partial results per reduction
@@ -119,6 +121,35 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 `;
 }
+
+const LIMIT_DT = HEADER + /* wgsl */ `
+@group(0) @binding(1) var<storage, read> W: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> dtl: array<f32>;
+@group(0) @binding(3) var<storage, read> cellA: array<vec4<f32>>;
+@group(0) @binding(4) var<storage, read> flags: array<u32>;
+@group(0) @binding(5) var<storage, read> colG: array<vec4<f32>>;
+const FILL_MAX: f32 = ${FILL_MAX};
+const FILL_TARGET: f32 = ${FILL_TARGET};
+fn fluid(k: u32) -> bool { return (flags[k] & SOLID) == 0u; }
+
+// Overfill guard for local time steps (steady mode only), as Sim.limitLocalDt.
+@compute @workgroup_size(${WG})
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let k = gid.x;
+  if (k >= P.n || !fluid(k)) { return; }
+  let nx = P.nx;
+  let i = k % nx;
+  let j = k / nx;
+  var uz = 0.0;
+  var ur = 0.0;
+  if (i > 0u && fluid(k - 1u)) { uz = max(uz, W[k - 1u].y); }
+  if (i < nx - 1u && fluid(k + 1u)) { uz = max(uz, -W[k + 1u].y); }
+  if (j > 0u && fluid(k - nx)) { ur = max(ur, W[k - nx].z); }
+  if (j < P.ny - 1u && fluid(k + nx)) { ur = max(ur, -W[k + nx].z); }
+  let rate = P.cfl * (uz * colG[i].x + ur * cellA[k].y);
+  if (dtl[k] * rate > FILL_MAX) { dtl[k] = FILL_TARGET / rate; }
+}
+`;
 
 const REDUCE_DT_1 = HEADER + /* wgsl */ `
 @group(0) @binding(1) var<storage, read> dtl: array<f32>;
@@ -457,6 +488,7 @@ fn main() {
 export const KERNELS = {
   primInit: primKernel(true),
   prim: primKernel(false),
+  limitDt: LIMIT_DT,
   reduceDt1: REDUCE_DT_1,
   reduceDt2: REDUCE_DT_2,
   slopes: SLOPES,

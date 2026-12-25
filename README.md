@@ -86,8 +86,9 @@ One case (`CaseSpec`) drives every workspace and is saved in browser local stora
 z–r mesh (per-column radii, so the nozzle wall is an exact grid line; geometric
 conservation exact). HLLC (Davis wave speeds) or Rusanov fluxes, MUSCL with
 minmod / van Leer / MC / superbee, SSP-RK2/3; global time step for transient runs,
-local time stepping for steady runs. Total-pressure reservoir inlet, slip walls,
-symmetry axis, and a characteristic-style far field (supersonic outflow
+local time stepping for steady runs (a cell's step is cut when faster gas next to it
+would overfill it, which keeps start-up stable at very low ambient pressure).
+Total-pressure reservoir inlet, slip walls, symmetry axis, and a characteristic-style far field (supersonic outflow
 extrapolates, subsonic outflow holds ambient, inflow enters at ambient rest). Runs
 in a Web Worker with recycled transfer buffers.
 

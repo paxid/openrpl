@@ -13,7 +13,8 @@
  *
  * Scheme: MUSCL reconstruction of primitives (selectable limiter, first-order
  * fallback when a face state loses positivity), HLLC or Rusanov flux,
- * SSP-RK2/RK3, global (transient) or local (steady) time stepping.
+ * SSP-RK2/RK3, global (transient) or local (steady) time stepping. Local steps
+ * are cut where fast gas would overfill a slow cell (see limitLocalDt).
  *
  * Boundaries: axis (zero-area faces), slip walls, reservoir cells (inflow
  * mask) acting as a total-pressure inlet, far field (supersonic outflow
@@ -25,7 +26,7 @@ import { toMesh, type Grid2D, type Mesh } from './mesh';
 export type { Grid2D, Mesh } from './mesh';
 
 export const MIN_AMBIENT_P = 100; // Pa
-export const SOLVER_VERSION = '2.1';
+export const SOLVER_VERSION = '2.2';
 
 export type FluxScheme = 'hllc' | 'rusanov';
 export type Limiter = 'minmod' | 'vanleer' | 'mc' | 'superbee';
@@ -49,6 +50,13 @@ export interface SimConfig {
 
 const RHO_FLOOR = 1e-5;
 const P_FLOOR = 1e-2;
+
+/**
+ * Steady mode: neighbour gas may cross at most FILL_MAX cell widths per local
+ * step; a cell above that has its step cut so the gas crosses FILL_TARGET.
+ */
+export const FILL_MAX = 1.25;
+export const FILL_TARGET = 0.5;
 
 export function prim2cons(
   rho: number, u: number, v: number, p: number, gamma: number,
@@ -315,6 +323,35 @@ export class Sim {
     return dtMin;
   }
 
+  /**
+   * Overfill guard for local time steps. A cell's own step only knows its own
+   * wave speed, so gas at rest next to a start-up front takes a step many times
+   * longer than the front needs to cross it. The cell then collects several
+   * times its neighbour's density, passes that on, and the front grows
+   * geometrically from cell to cell (chamber-to-ambient ratios above ~1000 at
+   * CFL 0.45). Global time steps cannot do this: the fastest cell sets them.
+   *
+   * Milder fronts and developed flow stay below FILL_MAX, where the step is
+   * left exactly as it was.
+   */
+  private limitLocalDt(): void {
+    const { nx, ny, solid } = this.grid;
+    const pu = this.pu, pv = this.pv;
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i;
+        if (solid[k]) continue;
+        let uz = 0, ur = 0; // fastest neighbour velocity into this cell
+        if (i > 0 && !solid[k - 1]) uz = Math.max(uz, pu[k - 1]);
+        if (i < nx - 1 && !solid[k + 1]) uz = Math.max(uz, -pu[k + 1]);
+        if (j > 0 && !solid[k - nx]) ur = Math.max(ur, pv[k - nx]);
+        if (j < ny - 1 && !solid[k + nx]) ur = Math.max(ur, -pv[k + nx]);
+        const rate = this.cflNow * (uz * this.invDz[i] + ur * this.invHr[k]);
+        if (this.dtLocal[k] * rate > FILL_MAX) this.dtLocal[k] = FILL_TARGET / rate;
+      }
+    }
+  }
+
   /** Limited half-cell increments in index directions; zero next to solids/edges. */
   private slopes(): void {
     const { nx, ny, solid, rc, dz, hr } = this.grid;
@@ -578,6 +615,7 @@ export class Sim {
     let dt = 0;
     for (let s = 0; s < n; s++) {
       dt = cfl * this.toPrim();
+      if (steady) this.limitLocalDt();
       this.r0.set(this.rho); this.mu0.set(this.mu);
       this.mv0.set(this.mv); this.E0.set(this.E);
 
@@ -589,6 +627,7 @@ export class Sim {
       this.imposeInflow();
 
       this.toPrim();
+      if (steady) this.limitLocalDt();
       this.slopes();
       this.rhs();
       this.r1.set(this.rho); this.mu1.set(this.mu); this.mv1.set(this.mv); this.E1.set(this.E);
@@ -600,6 +639,7 @@ export class Sim {
         this.combine(0.75, 0.25, dt, steady, this.r1, this.mu1, this.mv1, this.E1);
         this.imposeInflow();
         this.toPrim();
+        if (steady) this.limitLocalDt();
         this.slopes();
         this.rhs();
         this.r1.set(this.rho); this.mu1.set(this.mu); this.mv1.set(this.mv); this.E1.set(this.E);
