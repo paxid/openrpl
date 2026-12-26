@@ -40,7 +40,7 @@ export function Telemetry({ solution, firing = false }: Props) {
       </div>
       <p className="note">{REGIME_EXPLAIN[s.regime]}</p>
       {s.separationWarning && (
-        <p className="note bad">Pe/Pa is below 0.4, so the flow has probably separated from the wall. Treat these results as unreliable.</p>
+        <p className="note bad">Pe/Pa is below 0.4, so the flow has probably separated from the wall. A real nozzle would then make more thrust than shown here, so treat these results as unreliable.</p>
       )}
 
       <h2 className="subhead">Performance

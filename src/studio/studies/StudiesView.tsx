@@ -326,7 +326,7 @@ export function StudiesView(
                     <figcaption>
                       <div className="study-card-head">
                         <span className="study-card-label">{job.sc.label}</span>
-                        {job.row && (job.row.sep1D || job.row.sep2D) && <span className="study-flag" title="Wall pressure falls below a separation criterion">Separation risk</span>}
+                        {job.row && (job.row.sep1D || job.row.sep2D) && <span className="study-flag" title="The flow would probably leave the wall before the exit. This model keeps it attached, so thrust reads too low.">Separation risk</span>}
                         {diverged(job) && <span className="study-flag bad">Diverged</span>}
                         {job.row?.stop === 'max-iters' && !diverged(job) && <span className="study-flag bad" title="Hit the iteration cap before thrust and mass flow settled. Raise Max iterations.">Unsettled</span>}
                         <span className="spacer" />

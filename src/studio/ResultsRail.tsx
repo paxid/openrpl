@@ -45,7 +45,7 @@ export function ResultsRail(
   if (stale) warnings.push({ kind: 'warn', text: 'Results are stale: the case changed since this run.' });
   const sep = resolved.separation;
   if (sep?.schmucker.separates || sep?.summerfield.separates) {
-    warnings.push({ kind: 'warn', text: `Separation screen (1D): ${(sep.schmucker.separates ? sep.schmucker : sep.summerfield).message}. The inviscid solver will not show the separated flow.` });
+    warnings.push({ kind: 'warn', text: `Separation screen (1D): ${(sep.schmucker.separates ? sep.schmucker : sep.summerfield).message}. The 2D flow stays attached to the exit anyway, so its thrust reads too low here.` });
   }
   if (oneD?.regime === 'shock-in-nozzle') warnings.push({ kind: 'warn', text: 'Quasi-1D predicts a normal shock inside the nozzle at this back-pressure.' });
   if (oneD?.regime === 'unchoked') warnings.push({ kind: 'bad', text: 'Quasi-1D predicts an unchoked throat. Raise the chamber pressure.' });
