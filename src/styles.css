@@ -256,3 +256,25 @@ input[type='range']:disabled { opacity: 0.4; }
   .case-name { flex: 1 1 80px; }
   .app-head > .menu { margin-left: auto; }
 }
+
+/* nozzle library, in Studio and Quasi-1D */
+.nozzle-save { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 6px; margin: 4px 0; }
+.nozzle-save label { grid-column: 1 / -1; color: var(--muted); }
+.nozzle-save input { height: 30px; min-width: 0; padding: 0 8px; background: var(--field); color: var(--ink); border: 1px solid var(--edge); border-radius: 4px; }
+.nozzle-save input::placeholder { color: var(--muted); }
+.nozzle-save input:hover { border-color: var(--ink); }
+.nozzle-save .note { grid-column: 1 / -1; margin: 0; }
+.nozzle-save .note:empty { display: none; }
+.nozzle-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 8px 0; padding: 0; list-style: none; }
+.nozzle-list li { display: flex; align-items: center; gap: 4px; }
+.nozzle-pick { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 4px 8px; text-align: left;
+  background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 4px; }
+.nozzle-pick:hover { background: var(--hover); border-color: var(--edge); }
+.nozzle-pick > span { min-width: 0; }
+.nozzle-pick strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nozzle-pick small { color: var(--muted); font-size: 11px; }
+.nozzle-outline { flex: none; }
+.nozzle-outline polyline { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.shape-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.shape-grid .nozzle-pick { flex-direction: column; justify-content: center; gap: 3px; text-align: center; font-size: 12px; }
+@media (pointer: coarse) { .nozzle-save input { height: 44px; } .nozzle-pick { min-height: 48px; } }

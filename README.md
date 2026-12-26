@@ -38,10 +38,11 @@ Open the address it prints. A sea-level LOX/RP-1 engine starts running straight 
 
 **Studio** (default): the flowfield is the centre of the app.
 
-- *Setup* (left): seven modules. Engine and operating point (propellant, mixture
+- *Setup* (left): eight modules. Engine and operating point (propellant, mixture
   ratio, efficiency, chamber pressure, live throttle, ambient pressure with standard-atmosphere presets), sizing
   by throat, thrust or mass flow, nozzle and chamber (Rao bell, conical, or the
-  custom spline), firing area (Close to Huge, with a free nozzle or a solid engine block),
+  custom spline), nozzle library (save any nozzle by name and refit it in one click,
+  or begin from a starting shape), firing area (Close to Huge, with a free nozzle or a solid engine block),
   mesh (Fast, Fine, Ultra or custom), boundary conditions (ramped or
   impulsive start), and solver (HLLC or Rusanov, MUSCL limiters, SSP-RK2/3, transient
   or steady, CFL, iteration cap). With auto-run on, a change restarts the solve.
@@ -158,7 +159,7 @@ so the 24 and 30 km cases of the default altitude study may return no result.
 ## Development
 
 ```bash
-npm test         # 219 tests (Vitest)
+npm test         # 224 tests (Vitest)
 npm run build    # static production build in dist/
 ```
 

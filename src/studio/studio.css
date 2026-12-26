@@ -252,3 +252,6 @@
 @media (pointer: coarse) { .shape-bar .mouse-only { display: none; } }
 @media (max-width: 560px) { .shape-bar { right: 6px; bottom: 6px; left: 6px; } .shape-bar dl { flex-basis: 100%; justify-content: space-between; gap: 4px 10px; }
   .shape-bar .chip { flex: 1; } }
+.shape-bar .nozzle-save { flex: 1 1 100%; max-width: 360px; }
+.shape-bar .nozzle-save label { color: var(--window-muted); }
+.shape-bar .nozzle-save + p { display: none; }

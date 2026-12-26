@@ -58,7 +58,7 @@ export const STUDIO_STEPS: TourStep[] = [
   {
     target: '[data-tour="setup"]',
     title: 'Case setup',
-    body: 'Seven sections define the run: propellant and operating point, sizing, nozzle contour (Rao bell, conical, or your own spline), firing area, mesh, boundary conditions, and solver settings. With auto-run on, any change restarts the solve; the throttle slider drives the running solver live.',
+    body: 'Eight sections define the run: propellant and operating point, sizing, nozzle contour (Rao bell, conical, or your own spline), a library of nozzles you save by name, firing area, mesh, boundary conditions, and solver settings. With auto-run on, any change restarts the solve; the throttle slider drives the running solver live.',
   },
   {
     target: '[data-tour="vbar"]',

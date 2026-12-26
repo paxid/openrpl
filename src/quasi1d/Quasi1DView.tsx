@@ -4,6 +4,7 @@ import type { ControlPoint } from '../physics/geometry';
 import { solveEngine, type EngineSolution } from '../physics/engine';
 import { simulateFiring, type FiringTimeline } from '../physics/transient';
 import { buildPlume } from '../physics/plume';
+import { NozzleLibrary } from '../ui/NozzleLibrary';
 import { ControlPanel, type GasState } from '../ui/ControlPanel';
 import { GeometryCanvas } from '../ui/GeometryCanvas';
 import { Telemetry } from '../ui/Telemetry';
@@ -33,7 +34,6 @@ export function Quasi1DView(
   const [trace, setTrace] = useState<{ t: number; F: number }[]>([]);
   const [burnTime, setBurnTime] = useState(8);
   const [plumeMoving, setPlumeMoving] = useState(true);
-  const [replaced, setReplaced] = useState<Pick<CaseSpec, 'geometry' | 'sizing'> | null>(null);
 
   const geometry = resolved.geometry;
   const gas: GasState = {
@@ -45,19 +45,7 @@ export function Quasi1DView(
   const points = useMemo<ControlPoint[]>(() => wallPointsOf(c.geometry, resolved), [c.geometry, resolved]);
 
   const setGas = ({ P0, Pa, ...gas }: GasState) => patch((x) => ({ ...x, gas, operating: { ...x.operating, P0, Pa } }));
-  const setPoints = (pts: ControlPoint[]) => {
-    setReplaced(null);
-    patch((x) => caseWithCustomPoints(x, pts));
-  };
-  const pickShape = (pts: ControlPoint[]) => {
-    // trying several shapes in a row still undoes to the wall they replaced
-    setReplaced((was) => was ?? { geometry: c.geometry, sizing: c.sizing });
-    patch((x) => caseWithCustomPoints(x, pts));
-  };
-  const undoShape = () => {
-    if (replaced) patch((x) => ({ ...x, ...replaced }));
-    setReplaced(null);
-  };
+  const setPoints = (pts: ControlPoint[]) => patch((x) => caseWithCustomPoints(x, pts));
 
   const steady = resolved.oneD;
   const solution = live?.solution ?? steady;
@@ -118,10 +106,11 @@ export function Quasi1DView(
   return (
     <div className="quasi1d">
       <ControlPanel
-        gas={gas} onChange={setGas} onPreset={pickShape} onUndoPreset={replaced ? undoShape : undefined}
+        gas={gas} onChange={setGas}
         firing={live !== null} canFire={geometry.ok}
         onFire={startFire} onAbort={abortFire}
         onOpenInStudio={onOpenInStudio}
+        library={<NozzleLibrary c={c} resolved={resolved} patch={patch} />}
         throttle={throttle} onThrottle={(v) => patch((x) => ({ ...x, operating: { ...x.operating, throttle: v } }))}
         burnTime={burnTime} onBurnTime={setBurnTime}
       />

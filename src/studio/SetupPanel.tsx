@@ -1,6 +1,8 @@
 import type { ResolvedCase, CaseSpec } from './case';
 import { DEFAULT_CUSTOM_POINTS, FIRING_AREAS, firingAreaOf, type FiringArea } from './case';
 import { wallPointsOf } from './wallPoints';
+import { useNozzles } from './nozzles';
+import { NozzleLibrary } from '../ui/NozzleLibrary';
 import type { MeshStats } from '../physics2d/mesh';
 import { MESH_PRESETS } from '../physics2d/mesh';
 import type { Limiter } from '../physics2d/euler2d';
@@ -58,6 +60,7 @@ export function SetupPanel(
   // a first custom wall starts from the contour on screen
   const ownWall = () => { const w = wallPointsOf(g, resolved); return w.length ? w : DEFAULT_CUSTOM_POINTS; };
   const running = run.status === 'running';
+  const savedCount = useNozzles().length;
   const area = firingAreaOf(c.mesh);
 
   return (
@@ -155,6 +158,10 @@ export function SetupPanel(
           </div>
         )}
         {!resolved.geometry.ok && <div className="note bad">{resolved.geometry.error}</div>}
+      </Section>
+
+      <Section id="library" title="Nozzle library" meta={savedCount ? `${savedCount} saved` : 'Starting shapes'}>
+        <NozzleLibrary c={c} resolved={resolved} patch={patch} />
       </Section>
 
       <Section id="area" title="Firing area"

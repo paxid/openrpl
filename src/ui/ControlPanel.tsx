@@ -1,11 +1,7 @@
-import {
-  conicalPreset, bellPreset, vacuumBellPreset, compactPreset,
-  dualBellPreset, longConicalPreset, microPreset, type ControlPoint,
-} from '../physics/geometry';
+import type { ReactNode } from 'react';
 import { fmtPressure } from './format';
 import type { GasSpec } from '../physics/combustion';
 import { GasFields } from './GasFields';
-import { InfoTip } from './InfoTip';
 import { SliderRow } from '../studio/ui';
 
 export interface GasState extends GasSpec { P0: number; Pa: number }
@@ -13,12 +9,11 @@ export interface GasState extends GasSpec { P0: number; Pa: number }
 interface Props {
   gas: GasState;
   onChange(next: GasState): void;
-  onPreset(points: ControlPoint[]): void;
-  /** set while a starting shape has replaced a wall that can be put back */
-  onUndoPreset?: () => void;
   firing: boolean;
   canFire: boolean;
   onOpenInStudio(): void;
+  /** saved nozzles and starting shapes */
+  library: ReactNode;
   onFire(): void;
   onAbort(): void;
   throttle: number;           // 0.1 .. 1
@@ -45,15 +40,8 @@ const ALTITUDES = [
   { label: 'Vacuum', pa: 0 },
 ];
 
-const SHAPES: { label: string; make(): ControlPoint[] }[] = [
-  { label: 'Conical 15°', make: conicalPreset }, { label: 'Bell 80 %', make: bellPreset },
-  { label: 'Vacuum bell ε 40', make: vacuumBellPreset }, { label: 'Compact ε 4', make: compactPreset },
-  { label: 'Dual bell ε 25', make: dualBellPreset }, { label: 'Long cone ε 25', make: longConicalPreset },
-  { label: 'Micro ⌀ 8 mm', make: microPreset },
-];
-
 export function ControlPanel(
-  { gas, onChange, onPreset, onUndoPreset, firing, canFire, onFire, onAbort, onOpenInStudio,
+  { gas, onChange, firing, canFire, onFire, onAbort, onOpenInStudio, library,
     throttle, onThrottle, burnTime, onBurnTime }: Props,
 ) {
   const set = (patch: Partial<GasState>) => onChange({ ...gas, ...patch });
@@ -86,12 +74,9 @@ export function ControlPanel(
           </div>
         </div>
 
-        <h2 className="subhead">Starting shapes
-          <InfoTip label="Starting shapes" text="Contours to edit from. Conical is the simple classic; a bell turns the flow gradually for less divergence loss. Big expansion ratios (ε) suit vacuum and small ones suit sea level: too big down low and the flow separates." /></h2>
-        <div className="chips">
-          {SHAPES.map((s) => <button key={s.label} className="chip" onClick={() => onPreset(s.make())}>{s.label}</button>)}
-          {onUndoPreset && <button className="chip on" onClick={onUndoPreset}>Undo shape change</button>}
-        </div>
+        <h2 className="subhead">Nozzle library</h2>
+        {library}
+
         <p className="note">Drag a point to shape the wall. Double-click to add one, Alt-click to remove one.
           With the keyboard, Tab to a point, then use the arrow keys, Enter to add and Delete to remove.</p>
       </div></div>

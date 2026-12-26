@@ -5,6 +5,7 @@ import { caseWithCustomPoints } from '../useCase';
 import {
   addWallPoint, moveWallPoint, nearestWallPoint, removeWallPoint, wallKey, wallPointsOf,
 } from '../wallPoints';
+import { SaveNozzle } from '../../ui/NozzleLibrary';
 import { px, py, worldAt, type VT } from './overlays';
 
 type Wall = Pick<CaseSpec, 'geometry' | 'sizing'>;
@@ -22,6 +23,7 @@ export function ShapeTool(
   const [held, setHeld] = useState<number | null>(null);
   const [focused, setFocused] = useState<number | null>(null); // keyboard focus only
   const [undo, setUndo] = useState<Wall[]>([]);
+  const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const grabOffset = useRef({ x: 0, r: 0 });
   const focusNext = useRef<number | null>(null);
@@ -126,7 +128,9 @@ export function ShapeTool(
           <div><dt>Area ratio</dt><dd>{p ? p.epsilon.toFixed(1) : '—'}</dd></div>
         </dl>
         <button className="chip" onClick={onUndo} disabled={!undo.length}>Undo</button>
+        <button className="chip" onClick={() => setSaving(!saving)} aria-expanded={saving}>Save…</button>
         <button className="chip" onClick={onDone}>Done</button>
+        {saving && <SaveNozzle c={c} resolved={resolved} />}
         <p role="status" className={problem ? 'bad' : undefined}>
           {problem ?? <>Drag a dot to reshape the wall. <span className="mouse-only">Double-click the wall to add a dot, Alt-click one to remove it.</span></>}
         </p>
