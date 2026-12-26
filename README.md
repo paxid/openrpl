@@ -157,7 +157,7 @@ before any hardware decision.
 ## Development
 
 ```bash
-npm test         # 227 tests (Vitest)
+npm test         # 233 tests (Vitest)
 npm run build    # static production build in dist/
 ```
 
