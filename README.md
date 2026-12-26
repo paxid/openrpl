@@ -111,7 +111,7 @@ digit.
 
 Verified in tests: Sod shock tube; 2D throat mass flow within ±0.4 % of the 1D choked
 value along the nozzle; exit-plane thrust just below 1D (the divergence loss);
-steady start-up at 24, 30 and 47 km; steady convergence of a nozzle-only domain by more than 2.8 decades; sizing hits its
+steady start-up at 24, 30 and 47 km; the shock disc of a NASA wind-tunnel jet; steady convergence of a nozzle-only domain by more than 2.8 decades; sizing hits its
 targets.
 
 ### Quasi-1D model
@@ -142,6 +142,37 @@ Isp, so new cases start at 95 % efficiency. At that setting the quasi-1D model i
 within 5 % of all ten, and `src/physics/combustion.test.ts` holds it there. Cases saved
 before this data existed keep their own numbers.
 
+### Compared with wind-tunnel data
+
+Cold-air jets from 15° cones, against [NASA TR R-6](https://ntrs.nasa.gov/citations/19980228067)
+(1959). Distance from the exit to the first shock disc, in exit diameters, on a Fast mesh
+kept fine past the disc; the NASA values are read off a chart to about ±0.1.
+
+| Exit Mach | Lip / ambient pressure | NASA | OpenRPL | Difference |
+|---|---|---|---|---|
+| 2.0 | 3.9 | 3.10 | 3.09 | −0.4 % |
+| 2.0 | 6.95 | 4.10 | 4.10 | 0.0 % |
+| 2.0 | 9.6 | 4.90 | 4.80 | −2.1 % |
+| 2.0 | 18 | 6.50 | 6.36 | −2.2 % |
+| 2.5 | 4.05 | 4.08 | 4.01 | −1.6 % |
+| 2.5 | 14.1 | 6.95 | 7.35 | +5.7 % |
+| 3.0 | 2.55 | 3.85 | 3.84 | −0.3 % |
+| 3.0 | 4.85 | 5.37 | 5.49 | +2.2 % |
+
+These are medians: the discs in steady runs wander by 3 to 15 % either way. The app's own firing
+areas coarsen downstream: with them the Mach 2, 6.95 jet stays within 1.1 % (Close,
+Standard and Large), and the Mach 2.5, 4.05 jet reads 7.7 % short on Standard.
+
+Separation, against the area-ratio-9 cone of [NASA TM X-83](https://ntrs.nasa.gov/citations/20000029582)
+(1959): both screens land within 8 % of the area ratio where the flow left the wall, at
+pressure ratios of 5.7, 8.5 and 11.8. The simulated flow does not follow. It holds
+to the wall far too long (to area ratio 7.2 at the lowest pressure ratio, where NASA saw 2.3,
+and to the exit at the others), and the viscous option does not help. Thrust reads far too
+low there: attached-flow theory gives 5, 47 and 68 % of ideal thrust where NASA
+measured about 87, 90 and 92 %.
+
+Hot exhaust plumes and the second and later shock cells have not been compared.
+
 ## Limitations
 
 Preliminary-design fidelity. The 2D solver is inviscid (no boundary layer, so it
@@ -157,7 +188,7 @@ before any hardware decision.
 ## Development
 
 ```bash
-npm test         # 233 tests (Vitest)
+npm test         # 234 tests (Vitest)
 npm run build    # static production build in dist/
 ```
 
