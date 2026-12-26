@@ -118,11 +118,12 @@ const TOOLS: { v: Tool; label: string; title: string }[] = [
   { v: 'pan', label: 'Pan', title: 'Pan: drag to move, scroll to zoom (Esc)' },
   { v: 'probe', label: 'Probe', title: 'Probe: click to place a probe (P)' },
   { v: 'line', label: 'Line', title: 'Line: click two points for a profile (L)' },
+  { v: 'shape', label: 'Shape', title: 'Shape: drag the nozzle wall (S)' },
 ];
 const FITS: { v: FitTarget; label: string; title: string }[] = [
   { v: 'nozzle', label: 'Nozzle', title: 'Frame the nozzle' },
   { v: 'plume', label: 'Plume', title: 'Frame the nozzle and plume (F, or double-click the window)' },
-  { v: 'area', label: 'Full area', title: 'Zoom out to the edge of the firing area' },
+  { v: 'area', label: 'Area', title: 'Zoom out to the edge of the firing area' },
 ];
 
 /** Pointer tools and framing, beside the window they act on. */

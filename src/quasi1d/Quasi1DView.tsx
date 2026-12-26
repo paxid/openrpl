@@ -12,6 +12,7 @@ import { Icon } from '../ui/Icon';
 import type { CaseSpec, ResolvedCase } from '../studio/case';
 import './quasi1d.css';
 import { caseWithCustomPoints } from '../studio/useCase';
+import { wallPointsOf } from '../studio/wallPoints';
 
 interface LiveFire { pc: number; t: number; phase: string; solution: EngineSolution }
 
@@ -24,28 +25,9 @@ function phaseOf(tl: FiringTimeline, t: number): string {
   return 'MAINSTAGE';
 }
 
-/** Editable handles for a generated contour: key stations along the wall. */
-function handlesFromPolyline(poly: { x: number; r: number }[]): ControlPoint[] {
-  if (poly.length < 4) return [];
-  let iT = 0;
-  for (let i = 1; i < poly.length; i++) if (poly[i].r < poly[iT].r) iT = i;
-  const xT = poly[iT].x, xE = poly[poly.length - 1].x;
-  const at = (x: number): ControlPoint => {
-    let i = 0;
-    while (i < poly.length - 2 && poly[i + 1].x < x) i++;
-    const a = poly[i], b = poly[i + 1];
-    const t = Math.min(1, Math.max(0, (x - a.x) / (b.x - a.x || 1)));
-    return { x, r: a.r + (b.r - a.r) * t };
-  };
-  const xs = [
-    0, 0.45 * xT, 0.7 * xT, 0.86 * xT, 0.95 * xT, xT,
-    xT + 0.04 * (xE - xT), xT + 0.15 * (xE - xT), xT + 0.35 * (xE - xT), xT + 0.6 * (xE - xT), xE,
-  ];
-  return xs.map((x, i) => (i === 5 ? { x: xT, r: poly[iT].r } : at(x)));
-}
-
 export function Quasi1DView(
-  { c, patch, resolved }: { c: CaseSpec; patch(fn: (c: CaseSpec) => CaseSpec): void; resolved: ResolvedCase },
+  { c, patch, resolved, onOpenInStudio }:
+  { c: CaseSpec; patch(fn: (c: CaseSpec) => CaseSpec): void; resolved: ResolvedCase; onOpenInStudio(): void },
 ) {
   const [live, setLive] = useState<LiveFire | null>(null);
   const [trace, setTrace] = useState<{ t: number; F: number }[]>([]);
@@ -60,16 +42,7 @@ export function Quasi1DView(
   };
   const throttle = c.operating.throttle;
 
-  // Handles in the resolved (sized) coordinates, so they sit on the drawn wall.
-  const points = useMemo<ControlPoint[]>(() => {
-    if (c.geometry.family === 'custom' && c.geometry.customPoints?.length) {
-      const pts = c.geometry.customPoints;
-      const s = resolved.throatRadius / Math.min(...pts.map((p) => p.r));
-      const x0 = pts[0].x;
-      return pts.map((p) => ({ x: (p.x - x0) * s, r: p.r * s }));
-    }
-    return handlesFromPolyline(resolved.polyline);
-  }, [c.geometry.family, c.geometry.customPoints, resolved.throatRadius, resolved.polyline]);
+  const points = useMemo<ControlPoint[]>(() => wallPointsOf(c.geometry, resolved), [c.geometry, resolved]);
 
   const setGas = ({ P0, Pa, ...gas }: GasState) => patch((x) => ({ ...x, gas, operating: { ...x.operating, P0, Pa } }));
   const setPoints = (pts: ControlPoint[]) => {
@@ -148,6 +121,7 @@ export function Quasi1DView(
         gas={gas} onChange={setGas} onPreset={pickShape} onUndoPreset={replaced ? undoShape : undefined}
         firing={live !== null} canFire={geometry.ok}
         onFire={startFire} onAbort={abortFire}
+        onOpenInStudio={onOpenInStudio}
         throttle={throttle} onThrottle={(v) => patch((x) => ({ ...x, operating: { ...x.operating, throttle: v } }))}
         burnTime={burnTime} onBurnTime={setBurnTime}
       />

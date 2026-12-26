@@ -75,6 +75,16 @@ describe('verification against quasi-1D theory (steady, sea level)', () => {
     expect(ratio).toBeGreaterThan(0.95);
   });
 
+  it('counts only the gas inside a free nozzle, not the air moving around it', () => {
+    const shell = buildMesh(profile, { ...DEFAULT_MESH, cellsPerThroatRadius: 6, plumeLength: 0.15, radialExtent: 1.6, body: 'thin' });
+    const wind = stateOf(new Sim(shell, { ...gas, mode: 'steady' } as SimConfig));
+    for (let k = 0; k < wind.mu.length; k++) {
+      const outside = Math.floor(k / shell.nx) > shell.nozzleRows!;
+      wind.mu[k] = outside ? 500 * wind.rho[k] : 0;
+    }
+    expect(massFlowAt(wind, profile.xThroat)).toBe(0);
+  });
+
   it('profiles have the right shapes', () => {
     const cl = centerlineProfile(s, 'mach');
     const iT = cl.x.findIndex((z) => z >= profile.xThroat);

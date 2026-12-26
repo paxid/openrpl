@@ -68,7 +68,7 @@ export const STUDIO_STEPS: TourStep[] = [
   {
     target: '[data-tour="tools"]',
     title: 'Tools',
-    body: 'Probe places points that record pressure, Mach and temperature over time. Line samples a profile between two clicks. The rest frame the nozzle, the plume or the full firing area.',
+    body: 'Probe places points that record pressure, Mach and temperature over time. Line samples a profile between two clicks. Shape puts dots on the nozzle wall: drag them, and the simulation reruns when you let go. The rest frame the nozzle, the plume or the full firing area.',
   },
   {
     target: '[data-tour="stage"]',

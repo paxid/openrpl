@@ -78,7 +78,7 @@ export default function App() {
             <StudiesView c={c} patch={patch} resolved={resolved} onOpenInStudio={() => setTab('studio')} />
           </div>
         )}
-        {tab === 'quasi1d' && <Quasi1DView c={c} patch={patch} resolved={resolved} />}
+        {tab === 'quasi1d' && <Quasi1DView c={c} patch={patch} resolved={resolved} onOpenInStudio={() => setTab('studio')} />}
       </main>
       {tour && <Tutorial key={tab} onClose={closeTour} steps={TAB_STEPS[tab]} />}
     </div>

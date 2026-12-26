@@ -18,6 +18,7 @@ interface Props {
   onUndoPreset?: () => void;
   firing: boolean;
   canFire: boolean;
+  onOpenInStudio(): void;
   onFire(): void;
   onAbort(): void;
   throttle: number;           // 0.1 .. 1
@@ -52,7 +53,7 @@ const SHAPES: { label: string; make(): ControlPoint[] }[] = [
 ];
 
 export function ControlPanel(
-  { gas, onChange, onPreset, onUndoPreset, firing, canFire, onFire, onAbort,
+  { gas, onChange, onPreset, onUndoPreset, firing, canFire, onFire, onAbort, onOpenInStudio,
     throttle, onThrottle, burnTime, onBurnTime }: Props,
 ) {
   const set = (patch: Partial<GasState>) => onChange({ ...gas, ...patch });
@@ -60,6 +61,8 @@ export function ControlPanel(
   return (
     <aside className="setup" aria-label="Engine controls">
       <div className="setup-scroll"><div className="setup-pad">
+        <p className="note">Instant estimates from 1D theory, for sizing and comparing. Studio simulates the flow and plume of the same engine.</p>
+        <button className="chip" onClick={onOpenInStudio}>Run in Studio</button>
         <h2 className="subhead">Gas</h2>
         <GasFields id="q1d-propellant" gas={gas} P0={gas.P0} onChange={(g) => onChange({ ...g, P0: gas.P0, Pa: gas.Pa })} />
 

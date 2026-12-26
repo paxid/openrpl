@@ -8,7 +8,7 @@ import { FieldRenderer, type View } from './fieldRenderer';
 import { clampView, fitView } from './camera';
 import {
   makeVT, worldAt, px, py, drawAxis, drawBody, drawMeshLines, drawIsolines, drawStreamlines,
-  drawVectors, drawProbes, drawSegment, drawLegend, drawScaleBar, defaultSeeds, sampleField,
+  drawVectors, drawProbes, drawSegment, drawLegend, drawScaleBar, defaultSeeds, sampleField, type VT,
 } from './overlays';
 import { hexRgb, usePalette, windowInk } from '../../ui/theme';
 import { colormapLUT } from '../colormaps';
@@ -31,7 +31,7 @@ export interface DisplayState {
 
 export interface Probe { id: number; z: number; r: number; color: string }
 
-export type Tool = 'pan' | 'probe' | 'line';
+export type Tool = 'pan' | 'probe' | 'line' | 'shape';
 
 export interface RenderInfo { range: [number, number]; scale: ScaleKind }
 
@@ -69,7 +69,7 @@ function tickLabels(scale: ScaleKind, range: [number, number], unit: string): [s
 export function Viewer(
   {
     mesh, frame, display, view, setView, tool, probes, onProbe, line, onLine, hud, message,
-    messageKind, banner, body, handleRef, onRendered,
+    messageKind, banner, body, handleRef, onRendered, shape,
   }: {
     mesh: Mesh | null;
     frame: FlowState | null;
@@ -88,6 +88,8 @@ export function Viewer(
     body: 'base' | 'thin';
     handleRef?: { current: ViewerHandle | null };
     onRendered?(info: RenderInfo): void;
+    /** wall handles, drawn over the flow while the shape tool is on */
+    shape?(vt: VT): ReactNode;
   },
 ) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -255,7 +257,7 @@ export function Viewer(
   };
 
   useEffect(() => {
-    const el = overRef.current;
+    const el = stageRef.current; // not the canvas: wall handles lie over it
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       const v = currentView();
@@ -277,7 +279,7 @@ export function Viewer(
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const v = currentView();
     if (!v) return;
-    if (tool === 'pan') {
+    if (tool === 'pan' || tool === 'shape') {
       e.currentTarget.setPointerCapture?.(e.pointerId);
       drag.current = { x: e.clientX, y: e.clientY, view: v };
     }
@@ -331,7 +333,7 @@ export function Viewer(
     else if (e.key === '+' || e.key === '=') handleRef?.current?.zoom(1 / 1.25);
     else if (e.key === '-') handleRef?.current?.zoom(1.25);
     else if (e.key === '0') setView(null);
-    else if (e.key === 'Enter' && tool !== 'pan') place([v.z0 + v.span / 2, v.rc]);
+    else if (e.key === 'Enter' && (tool === 'probe' || tool === 'line')) place([v.z0 + v.span / 2, v.rc]);
     else return;
     e.preventDefault();
   };
@@ -349,9 +351,10 @@ export function Viewer(
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onPointerCancel={() => { drag.current = null; }}
         onPointerLeave={() => { setTip(null); drag.current = null; }}
-        onDoubleClick={() => setView(null)}
+        onDoubleClick={() => setView(tool === 'shape' && mesh ? fitView('nozzle', mesh) : null)}
       />
       <span className="aim" aria-hidden="true" />
+      {tool === 'shape' && vt && shape?.(vt)}
       {hud && (
         <div className="hud">
           <div className="clock">{hud.clock}</div>
@@ -360,7 +363,7 @@ export function Viewer(
       )}
       {tip && <div className="readout-tip" style={{ left: tip.x, top: tip.y }}>{tip.text}</div>}
       {banner}
-      {(message || glError) && <div className={`stage-msg${messageKind === 'bad' || glError ? ' bad' : ''}`}>{glError ?? message}</div>}
+      {(glError || (message && (tool !== 'shape' || messageKind === 'bad'))) && <div className={`stage-msg${messageKind === 'bad' || glError ? ' bad' : ''}`}>{glError ?? message}</div>}
       {vt && pendingLine.current && tool === 'line' && (
         <div className="readout-tip" style={{ left: px(vt, pendingLine.current[0]), top: py(vt, pendingLine.current[1]) }}>
           Click the second point

@@ -4,6 +4,7 @@ import type { EngineSolution } from '../physics/engine';
 import type { PlumeModel } from '../physics/plume';
 import { MACH_SCALE_MAX, sectionColor } from './colormap';
 import { useSize } from './useSize';
+import { addWallPoint, moveWallPoint, nearestWallPoint, removeWallPoint, wallKey } from '../studio/wallPoints';
 
 interface Props {
   points: ControlPoint[];
@@ -107,18 +108,7 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
     return { x: (pt.x - PAD) / k + xMin, r: Math.abs(cy - pt.y) / k };
   }, [k, xMin, cy, PAD]);
 
-  const movePoint = (i: number, x: number, r: number) => {
-    const next = points.slice();
-    const loX = i > 0 ? points[i - 1].x + 2e-3 : points[i].x;
-    const hiX = i < points.length - 1 ? points[i + 1].x - 2e-3 : points[i].x;
-    next[i] = {
-      x: i === 0 || i === points.length - 1
-        ? points[i].x                                // endpoints keep x
-        : Math.min(hiX, Math.max(loX, x)),
-      r: Math.min(0.25, Math.max(0.004, r)),
-    };
-    onChange(next);
-  };
+  const movePoint = (i: number, x: number, r: number) => onChange(moveWallPoint(points, i, x, r));
 
   // finger to point centre, so an off-centre grab does not jerk the wall
   const grabOffset = useRef({ x: 0, r: 0 });
@@ -135,8 +125,7 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
   /** A finger covers several points near the throat: take the closest one. */
   const grabNearest = (e: React.PointerEvent) => {
     const w = toWorld(e);
-    const d2 = (p: ControlPoint) => (p.x - w.x) ** 2 + (p.r - w.r) ** 2;
-    grab(points.reduce((best, p, i) => (d2(p) < d2(points[best]) ? i : best), 0), e);
+    grab(nearestWallPoint(points, w.x, w.r), e);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -147,34 +136,23 @@ export function GeometryCanvas({ points, onChange, geometry, solution, plume, fi
 
   /** Keyboard editing: arrows nudge (Shift ×10), Enter adds a point after, Delete removes. */
   const onPointKey = (i: number, e: React.KeyboardEvent) => {
-    const p = points[i], d = e.shiftKey ? 5e-3 : 5e-4;
-    if (e.key === 'ArrowUp') movePoint(i, p.x, p.r + d);
-    else if (e.key === 'ArrowDown') movePoint(i, p.x, p.r - d);
-    else if (e.key === 'ArrowRight') movePoint(i, p.x + d, p.r);
-    else if (e.key === 'ArrowLeft') movePoint(i, p.x - d, p.r);
-    else if (e.key === 'Enter' && i < points.length - 1) {
-      const q = points[i + 1];
-      focusNext.current = i + 1;
-      onChange([...points.slice(0, i + 1), { x: (p.x + q.x) / 2, r: (p.r + q.r) / 2 }, ...points.slice(i + 1)]);
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && points.length > 4) {
-      focusNext.current = Math.min(i, points.length - 2);
-      onChange(points.filter((_, j) => j !== i));
-    } else return;
+    const next = wallKey(points, i, e.key, e.shiftKey);
+    if (!next) return;
+    if (next.points.length !== points.length) focusNext.current = next.focus;
+    onChange(next.points);
     e.preventDefault();
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
     const w = toWorld(e);
-    if (w.x <= xMin + 1e-3 || w.x >= xMax - 1e-3) return;
-    const next = [...points, { x: w.x, r: Math.min(0.25, Math.max(0.004, w.r)) }]
-      .sort((a, b) => a.x - b.x);
-    onChange(next);
+    const next = addWallPoint(points, w.x, w.r);
+    if (next) onChange(next);
   };
 
   const removePoint = (i: number, e: React.MouseEvent) => {
     if (!e.altKey || points.length <= 4) return;
     e.stopPropagation();
-    onChange(points.filter((_, j) => j !== i));
+    onChange(removeWallPoint(points, i));
   };
 
   const profile = geometry.ok ? geometry.profile : null;

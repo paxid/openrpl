@@ -49,7 +49,8 @@ Open the address it prints. A sea-level LOX/RP-1 engine starts running straight 
   pressure, p/Pa, temperature, density, velocity, schlieren, vorticity, total
   pressure and temperature, entropy), colormaps including ShockXRay, linear, log,
   diverging and schlieren scales, range lock, overlays (sonic line, iso-contours,
-  streamlines, vectors, mesh), point probes and line profiles, framing for the nozzle,
+  streamlines, vectors, mesh), point probes and line profiles, a shape tool that
+  drags the nozzle wall over the live flow, framing for the nozzle,
   plume or full firing area (the camera stays inside the simulated flow), presentation mode, fullscreen.
 - *Playback*: every run is recorded (half-precision, memory-budgeted) for scrubbing,
   looping and replay at chosen frame rates.
@@ -157,7 +158,7 @@ so the 24 and 30 km cases of the default altitude study may return no result.
 ## Development
 
 ```bash
-npm test         # 212 tests (Vitest)
+npm test         # 219 tests (Vitest)
 npm run build    # static production build in dist/
 ```
 

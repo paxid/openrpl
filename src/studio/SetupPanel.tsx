@@ -1,5 +1,6 @@
 import type { ResolvedCase, CaseSpec } from './case';
 import { DEFAULT_CUSTOM_POINTS, FIRING_AREAS, firingAreaOf, type FiringArea } from './case';
+import { wallPointsOf } from './wallPoints';
 import type { MeshStats } from '../physics2d/mesh';
 import { MESH_PRESETS } from '../physics2d/mesh';
 import type { Limiter } from '../physics2d/euler2d';
@@ -46,14 +47,16 @@ export interface RunControls {
 }
 
 export function SetupPanel(
-  { c, patch, resolved, stats, memMB, run }:
-  { c: CaseSpec; patch: Patch; resolved: ResolvedCase; stats: MeshStats | null; memMB: number; run: RunControls },
+  { c, patch, resolved, stats, memMB, run, shaping, onShape }:
+  { c: CaseSpec; patch: Patch; resolved: ResolvedCase; stats: MeshStats | null; memMB: number; run: RunControls; shaping: boolean; onShape(): void },
 ) {
   const set = <K extends keyof CaseSpec>(key: K, val: Partial<CaseSpec[K]>) =>
     patch((x) => ({ ...x, [key]: { ...(x[key] as object), ...val } }));
   const info = resolved.info;
   const g = c.geometry;
   const s = c.solver;
+  // a first custom wall starts from the contour on screen
+  const ownWall = () => { const w = wallPointsOf(g, resolved); return w.length ? w : DEFAULT_CUSTOM_POINTS; };
   const running = run.status === 'running';
   const area = firingAreaOf(c.mesh);
 
@@ -104,9 +107,10 @@ export function SetupPanel(
         meta={g.family === 'custom' ? 'Custom' : `${g.family === 'bell' ? 'Bell' : 'Conical'}, ε ${fmt(g.expansionRatio, 2)}`}>
         <Seg full value={g.family} label="Contour family"
           onChange={(v) => set('geometry', {
-            family: v, customPoints: v === 'custom' ? (g.customPoints ?? DEFAULT_CUSTOM_POINTS) : g.customPoints,
+            family: v, customPoints: v === 'custom' ? (g.customPoints ?? ownWall()) : g.customPoints,
           })}
           options={[{ v: 'bell', label: 'Rao bell' }, { v: 'conical', label: 'Conical' }, { v: 'custom', label: 'Custom' }]} />
+        <button className="chip" onClick={onShape} aria-pressed={shaping}>Drag the wall by hand</button>
         {g.family !== 'custom' ? (
           <>
             <SliderRow label="Expansion ratio ε" value={Math.log(g.expansionRatio)} min={Math.log(1.5)} max={Math.log(120)} step={0.001}
@@ -138,7 +142,7 @@ export function SetupPanel(
               onCommit={(v) => set('geometry', { downstreamRadius: v })} />
           </>
         ) : (
-          <div className="note">Custom contour from the spline in Quasi-1D, scaled to the sized throat. Drag its points there to reshape the wall.</div>
+          <div className="note">Your own wall, scaled to the sized throat. Drag its dots in the window or in Quasi-1D.</div>
         )}
         {info && (
           <div className="kv">

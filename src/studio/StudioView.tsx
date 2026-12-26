@@ -13,6 +13,7 @@ import { Viewer, type DisplayState, type Tool, type ViewerHandle } from './viewe
 import type { View } from './viewer/fieldRenderer';
 import { SetupPanel } from './SetupPanel';
 import { ToolRail, ViewerToolbar } from './ViewerToolbar';
+import { ShapeTool } from './viewer/ShapeTool';
 import { fitView, type FitTarget } from './viewer/camera';
 import { PlaybackStrip, type Playback } from './PlaybackStrip';
 import { ResultsRail, type StudioStatus } from './ResultsRail';
@@ -83,7 +84,7 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
   const [prefs, setPrefsState] = useState(() => load(PREFS_KEY, { autoRun: true, speed: 2 as Speed, unit: 'ms' as 'ms' | 's' }));
   const setPrefs = (p: Partial<typeof prefs>) => setPrefsState((x) => { const n = { ...x, ...p }; save(PREFS_KEY, n); return n; });
   const [view, setView] = useState<View | null>(null);
-  const [tool, setTool] = useState<Tool>('pan');
+  const [tool, setToolState] = useState<Tool>('pan');
   const [line, setLine] = useState<[[number, number], [number, number]] | null>(null);
   const [pb, setPbState] = useState<Playback>({ live: true, index: 0, playing: false, loop: true, fps: 15 });
   const setPb = useCallback((p: Partial<Playback>) => setPbState((x) => ({ ...x, ...p })), []);
@@ -260,6 +261,16 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
     if (!meta) { startRun(false); return; }
     rt.step(c.solver.mode === 'steady' ? 50 : 10);
   };
+  // Shape works close up on the wall; leaving it returns to the plume.
+  const toolRef = useRef(tool); toolRef.current = tool;
+  const setTool = useCallback((t: Tool) => {
+    if (t === toolRef.current) return;
+    if (t === 'shape') {
+      if (mesh) setView(fitView('nozzle', mesh));
+      handle.current?.stage?.scrollIntoView({ block: 'nearest' });
+    } else if (toolRef.current === 'shape') setView(null);
+    setToolState(t);
+  }, [mesh]);
   const onFit = (t: FitTarget) => {
     // null is the default framing, so it follows the engine when its size changes
     setView(!mesh || t === 'plume' ? null : fitView(t, mesh));
@@ -294,6 +305,7 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
         else startRun(true);
       } else if (e.key === 'p' || e.key === 'P') setTool('probe');
       else if (e.key === 'l' || e.key === 'L') setTool('line');
+      else if (e.key === 's' || e.key === 'S') setTool('shape');
       else if (e.key === 'Escape') { setTool('pan'); setPresentation(false); }
       else if (e.key === 'f' || e.key === 'F') setView(null);
     };
@@ -303,7 +315,7 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
       window.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('keydown', onKey);
     };
-  }, [rt, startRun]);
+  }, [rt, startRun, setTool]);
 
   // --- exports ------------------------------------------------------------------
   const field = display.field;
@@ -369,6 +381,7 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
   return (
     <div className={`studio${presentation ? ' presentation' : ''}`}>
       <SetupPanel c={c} patch={patch} resolved={resolved} stats={stats} memMB={memMB}
+        shaping={tool === 'shape'} onShape={() => setTool('shape')}
         run={{
           status, canContinue, autoRun: prefs.autoRun, speed: prefs.speed,
           onRun, onPause, onStep, onRestart: () => startRun(true),
@@ -383,6 +396,7 @@ export function StudioView({ c, patch, resolved }: { c: CaseSpec; patch: Patch; 
         <Viewer mesh={frame?.mesh ?? mesh} frame={frame} display={display} view={view} setView={setView}
           tool={tool} probes={probes.current} onProbe={onProbe} line={line} onLine={(a, b) => setLine([a, b])}
           hud={hud} message={message} messageKind={messageKind} banner={banner} body={c.mesh.body}
+          shape={(vt) => <ShapeTool vt={vt} c={c} resolved={resolved} patch={patch} onDone={() => setTool('pan')} />}
           handleRef={handle} onRendered={(info) => {
             if (info.range[0] !== rangeShown[0] || info.range[1] !== rangeShown[1]) setRangeShown(info.range);
           }} />

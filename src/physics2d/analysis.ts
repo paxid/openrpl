@@ -83,9 +83,11 @@ export function exitPlaneIntegrals(s: FlowState): PlaneIntegrals | null {
   return columnIntegrals(s, m.exitColumn - 1, m.nozzleRows);
 }
 
-/** Mass flow at an axial station (all fluid cells of the column there). */
+/** Mass flow at an axial station. Up to the exit plane, only the gas inside the nozzle counts. */
 export function massFlowAt(s: FlowState, z: number): number {
-  return columnIntegrals(s, columnAt(s.mesh, z)).mdot;
+  const m = s.mesh, i = columnAt(m, z);
+  const inside = m.exitColumn !== undefined && i < m.exitColumn;
+  return columnIntegrals(s, i, inside ? m.nozzleRows : undefined).mdot;
 }
 
 export type ConvergenceState =
