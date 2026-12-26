@@ -217,8 +217,9 @@ export class WebGpuBackend implements SolverBackend {
         label: key,
       });
     };
-    bind('primInit', 'primInit', [b.P, b.U, b.W, b.dtl, b.cellA, b.flags, b.colG, b.U0]);
-    bind('prim', 'prim', [b.P, b.U, b.W, b.dtl, b.cellA, b.flags, b.colG]);
+    bind('primInit', 'primInit', [b.P, b.U, b.W, b.U0]);
+    bind('prim', 'prim', [b.P, b.U, b.W]);
+    bind('stepSize', 'stepSize', [b.P, b.W, b.dtl, b.cellA, b.flags, b.colG]);
     bind('reduceDt1', 'reduceDt1', [b.P, b.dtl, b.flags, b.part]);
     bind('reduceDt2', 'reduceDt2', [b.P, b.part, b.G]);
     bind('slopes', 'slopes', [b.P, b.W, b.sz, b.sr, b.flags, b.cellA, b.colG]);
@@ -257,6 +258,7 @@ export class WebGpuBackend implements SolverBackend {
     const n = this.n;
     // stage 1: U0 = U (after floors), dt = cfl·min(dt_local), U = U0 + dt L(U0)
     this.run(pass, 'primInit', 'primInit', n);
+    this.run(pass, 'stepSize', 'stepSize', n);
     this.reduce(pass, 'reduceDt1', 'reduceDt2');
     this.rhs(pass);
     this.reduce(pass, 'resid1', 'resid2');

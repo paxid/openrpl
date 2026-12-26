@@ -3,6 +3,8 @@ import { Sim, prim2cons, type SimConfig, type Limiter } from './euler2d';
 import { meshFromFaces, buildMesh, DEFAULT_MESH, columnAt } from './mesh';
 import { buildProfile, conicalPreset } from '../physics/geometry';
 import { chokedMassFlow, RU } from '../physics/gas';
+import { isaAtmosphere } from '../physics/atmosphere';
+import { DEFAULT_CASE, meshSpecOf, resolveCase, simConfigOf } from '../studio/case';
 
 const SOD: SimConfig = {
   gamma: 1.4, R: 287, P0: 1, T0: 1, Pa: 0.1, Ta: 1, farField: 'transmissive',
@@ -163,5 +165,23 @@ describe('nozzle: steady mode, start ramp, RK3', () => {
       expect(Number.isFinite(sim.rho[k])).toBe(true);
       expect(Number.isFinite(sim.E[k])).toBe(true);
     }
+  });
+});
+
+describe('steady start-up at altitude', () => {
+  const c = structuredClone(DEFAULT_CASE);
+  c.mesh = { ...c.mesh, plumeLength: 1.5, radialExtent: 3 };
+  c.solver.mode = 'steady';
+  const geo = resolveCase(c).geometry;
+  if (!geo.ok) throw new Error('default case must build');
+  const mesh = buildMesh(geo.profile, meshSpecOf(c));
+
+  it.each([24, 30, 47])('the default engine survives its start-up blast at %i km', { timeout: 60000 }, (km) => {
+    const a = isaAtmosphere(km * 1000);
+    const cfg = simConfigOf({ ...c, operating: { ...c.operating, Pa: a.p, Ta: a.T } });
+    const sim = new Sim(mesh, cfg);
+    sim.step(200, c.solver.cfl);
+    for (const f of [sim.rho, sim.mu, sim.mv, sim.E]) expect(f.every(Number.isFinite)).toBe(true);
+    expect(sim.temperature().every((T, k) => mesh.solid[k] || T < 3 * cfg.T0)).toBe(true);
   });
 });

@@ -92,7 +92,8 @@ the arrow keys to move it, Enter to add one and Delete to remove one.
 z–r mesh (per-column radii, so the nozzle wall is an exact grid line; geometric
 conservation exact). HLLC (Davis wave speeds) or Rusanov fluxes, MUSCL with
 minmod / van Leer / MC / superbee, SSP-RK2/3; global time step for transient runs,
-local time stepping for steady runs. Total-pressure reservoir inlet, slip walls,
+local time stepping for steady runs, where each cell also heeds its neighbours' wave
+speeds so that a start-up blast into thin air stays stable. Total-pressure reservoir inlet, slip walls,
 symmetry axis, and a characteristic-style far field (supersonic outflow
 extrapolates, subsonic outflow holds ambient, inflow enters at ambient rest). Runs
 in a Web Worker with recycled transfer buffers.
@@ -110,7 +111,7 @@ digit.
 
 Verified in tests: Sod shock tube; 2D throat mass flow within ±0.4 % of the 1D choked
 value along the nozzle; exit-plane thrust just below 1D (the divergence loss);
-steady convergence of a nozzle-only domain by more than 2.8 decades; sizing hits its
+steady start-up at 24, 30 and 47 km; steady convergence of a nozzle-only domain by more than 2.8 decades; sizing hits its
 targets.
 
 ### Quasi-1D model
@@ -153,13 +154,10 @@ thrust and mass-flow plateau instead. The GPU path is single precision and does 
 run the viscous model (that falls back to the CPU). Numbers require qualified review
 before any hardware decision.
 
-Runs above roughly 21 km can diverge at start-up on the Fast mesh at the default CFL,
-so the 24 and 30 km cases of the default altitude study may return no result.
-
 ## Development
 
 ```bash
-npm test         # 224 tests (Vitest)
+npm test         # 227 tests (Vitest)
 npm run build    # static production build in dist/
 ```
 

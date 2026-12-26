@@ -25,7 +25,7 @@ import { toMesh, type Grid2D, type Mesh } from './mesh';
 export type { Grid2D, Mesh } from './mesh';
 
 export const MIN_AMBIENT_P = 100; // Pa
-export const SOLVER_VERSION = '2.1';
+export const SOLVER_VERSION = '2.2';
 
 export type FluxScheme = 'hllc' | 'rusanov';
 export type Limiter = 'minmod' | 'vanleer' | 'mc' | 'superbee';
@@ -106,6 +106,8 @@ export class Sim {
   private r1: Float32Array; private mu1: Float32Array; private mv1: Float32Array; private E1: Float32Array;
   private dR: Float32Array; private dMU: Float32Array; private dMV: Float32Array; private dE: Float32Array;
   private dtLocal: Float32Array;
+  private waveZ: Float32Array;
+  private waveR: Float32Array;
 
   private readonly invVol: Float64Array;
   private readonly invDz: Float64Array;
@@ -136,7 +138,7 @@ export class Sim {
     this.r0 = f(); this.mu0 = f(); this.mv0 = f(); this.E0 = f();
     this.r1 = f(); this.mu1 = f(); this.mv1 = f(); this.E1 = f();
     this.dR = f(); this.dMU = f(); this.dMV = f(); this.dE = f();
-    this.dtLocal = f();
+    this.dtLocal = f(); this.waveZ = f(); this.waveR = f();
 
     this.invVol = g.vol.map((v) => (v > 0 ? 1 / v : 0));
     this.invDz = g.dz.map((d) => 1 / d);
@@ -286,14 +288,10 @@ export class Sim {
     this.E.set(this.dE);
   }
 
-  /**
-   * cons → prim with positivity floors. Stores each cell's CFL-stable step
-   * (without the CFL factor) in dtLocal and returns the global minimum.
-   */
-  private toPrim(): number {
+  /** cons → prim with positivity floors. */
+  private toPrim(): void {
     const { gamma } = this.cfg;
-    const { nx, ny, solid } = this.grid;
-    let dtMin = Infinity;
+    const { nx, ny } = this.grid;
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
         const k = j * nx + i;
@@ -305,10 +303,39 @@ export class Sim {
         if (!(p > P_FLOOR)) { p = P_FLOOR; this.E[k] = p / (gamma - 1) + ke; }
         this.rho[k] = rho;
         this.pr[k] = rho; this.pu[k] = u; this.pv[k] = v; this.pp[k] = p;
+      }
+    }
+  }
+
+  /**
+   * Each cell's CFL-stable step (without the CFL factor) into dtLocal; returns
+   * the global minimum. With local time stepping a cell also heeds the wave
+   * speeds of its neighbours: cold gas at rest would otherwise take a step many
+   * times too long just as a strong start-up shock arrives through its face.
+   */
+  private stepSizes(): number {
+    const { gamma, mode } = this.cfg;
+    const { nx, ny, solid } = this.grid;
+    const { pr, pu, pv, pp, waveZ, waveR, dtLocal } = this;
+    for (let k = 0; k < nx * ny; k++) {
+      const c = solid[k] ? 0 : Math.sqrt((gamma * pp[k]) / pr[k]);
+      waveZ[k] = solid[k] ? 0 : Math.abs(pu[k]) + c;
+      waveR[k] = solid[k] ? 0 : Math.abs(pv[k]) + c;
+    }
+    let dtMin = Infinity;
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i;
         if (solid[k]) continue;
-        const c = Math.sqrt((gamma * p) / rho);
-        const dt = 1 / ((Math.abs(u) + c) * this.invDz[i] + (Math.abs(v) + c) * this.invHr[k]);
-        this.dtLocal[k] = dt;
+        let a = waveZ[k], b = waveR[k];
+        if (mode === 'steady') {
+          if (i > 0) a = Math.max(a, waveZ[k - 1]);
+          if (i < nx - 1) a = Math.max(a, waveZ[k + 1]);
+          if (j > 0) b = Math.max(b, waveR[k - nx]);
+          if (j < ny - 1) b = Math.max(b, waveR[k + nx]);
+        }
+        const dt = 1 / (a * this.invDz[i] + b * this.invHr[k]);
+        dtLocal[k] = dt;
         if (dt < dtMin) dtMin = dt;
       }
     }
@@ -577,7 +604,8 @@ export class Sim {
     this.cflNow = cfl;
     let dt = 0;
     for (let s = 0; s < n; s++) {
-      dt = cfl * this.toPrim();
+      this.toPrim();
+      dt = cfl * this.stepSizes();
       this.r0.set(this.rho); this.mu0.set(this.mu);
       this.mv0.set(this.mv); this.E0.set(this.E);
 

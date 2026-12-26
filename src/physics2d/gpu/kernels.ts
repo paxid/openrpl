@@ -88,13 +88,9 @@ function primKernel(writeU0: boolean): string {
   return HEADER + /* wgsl */ `
 @group(0) @binding(1) var<storage, read_write> U: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> W: array<vec4<f32>>;
-@group(0) @binding(3) var<storage, read_write> dtl: array<f32>;
-@group(0) @binding(4) var<storage, read> cellA: array<vec4<f32>>;
-@group(0) @binding(5) var<storage, read> flags: array<u32>;
-@group(0) @binding(6) var<storage, read> colG: array<vec4<f32>>;
-${writeU0 ? '@group(0) @binding(7) var<storage, read_write> U0: array<vec4<f32>>;' : ''}
+${writeU0 ? '@group(0) @binding(3) var<storage, read_write> U0: array<vec4<f32>>;' : ''}
 
-// cons → prim with positivity floors; per-cell stable step (without the CFL factor).
+// cons → prim with positivity floors.
 @compute @workgroup_size(${WG})
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let k = gid.x;
@@ -112,13 +108,42 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   U[k] = qn;
   ${writeU0 ? 'U0[k] = qn;' : ''}
   W[k] = vec4<f32>(rho, u, v, p);
-  if ((flags[k] & SOLID) != 0u) { dtl[k] = 0.0; return; }
-  let c = sqrt(P.gamma * p / rho);
-  let i = k % P.nx;
-  dtl[k] = 1.0 / ((abs(u) + c) * colG[i].x + (abs(v) + c) * cellA[k].y);
 }
 `;
 }
+
+const STEP_SIZE = HEADER + /* wgsl */ `
+@group(0) @binding(1) var<storage, read> W: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> dtl: array<f32>;
+@group(0) @binding(3) var<storage, read> cellA: array<vec4<f32>>;
+@group(0) @binding(4) var<storage, read> flags: array<u32>;
+@group(0) @binding(5) var<storage, read> colG: array<vec4<f32>>;
+
+// Fastest axial and radial waves in a cell; none in solids.
+fn waves(k: u32) -> vec2<f32> {
+  if ((flags[k] & SOLID) != 0u) { return vec2<f32>(0.0); }
+  let w = W[k];
+  return abs(w.yz) + sqrt(P.gamma * w.w / w.x);
+}
+
+// Per-cell stable step (without the CFL factor); local steps also heed the neighbours.
+@compute @workgroup_size(${WG})
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let k = gid.x;
+  if (k >= P.n) { return; }
+  if ((flags[k] & SOLID) != 0u) { dtl[k] = 0.0; return; }
+  let i = k % P.nx;
+  let j = k / P.nx;
+  var s = waves(k);
+  if (P.localDt != 0u) {
+    if (i > 0u) { s.x = max(s.x, waves(k - 1u).x); }
+    if (i < P.nx - 1u) { s.x = max(s.x, waves(k + 1u).x); }
+    if (j > 0u) { s.y = max(s.y, waves(k - P.nx).y); }
+    if (j < P.ny - 1u) { s.y = max(s.y, waves(k + P.nx).y); }
+  }
+  dtl[k] = 1.0 / (s.x * colG[i].x + s.y * cellA[k].y);
+}
+`;
 
 const REDUCE_DT_1 = HEADER + /* wgsl */ `
 @group(0) @binding(1) var<storage, read> dtl: array<f32>;
@@ -457,6 +482,7 @@ fn main() {
 export const KERNELS = {
   primInit: primKernel(true),
   prim: primKernel(false),
+  stepSize: STEP_SIZE,
   reduceDt1: REDUCE_DT_1,
   reduceDt2: REDUCE_DT_2,
   slopes: SLOPES,
