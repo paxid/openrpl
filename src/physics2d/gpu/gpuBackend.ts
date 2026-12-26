@@ -1,5 +1,5 @@
 import type { SolverBackend } from '../backend';
-import { Sim, MIN_AMBIENT_P, type SimConfig } from '../euler2d';
+import { Sim, MIN_AMBIENT_P, wallTrack, type SimConfig, type WallTrack } from '../euler2d';
 import type { Mesh } from '../mesh';
 import { KERNELS, RED_GROUPS, WG, type KernelName } from './kernels';
 
@@ -40,10 +40,11 @@ export class WebGpuBackend implements SolverBackend {
   private readonly n: number;
   private readonly fluidCount: number;
   private readonly nIn: number;
+  private readonly wall: WallTrack | null;
   private readonly bufs: Record<string, GPUBuffer> = {};
   private readonly pipes = {} as Record<KernelName, GPUComputePipeline>;
   private readonly groups: Record<string, GPUBindGroup> = {};
-  private readonly params = new ArrayBuffer(80);
+  private readonly params = new ArrayBuffer(96);
   private initial: Float32Array<ArrayBuffer>;
   private cfl = 0.45;
   private batch = 8;
@@ -60,6 +61,7 @@ export class WebGpuBackend implements SolverBackend {
     let fluid = 0;
     for (let k = 0; k < this.n; k++) if (!mesh.solid[k] && !mesh.inflow[k]) fluid++;
     this.fluidCount = Math.max(1, fluid);
+    this.wall = wallTrack(mesh);
     this.nIn = this.buildBuffers();
     this.buildPipelines();
     this.writeParams();
@@ -132,6 +134,7 @@ export class WebGpuBackend implements SolverBackend {
     this.buffer('part', RED_GROUPS * 4, S);
     this.buffer('G', 16, S);
     this.buffer('ring', RING * 8, S);
+    this.buffer('front', 16, S, new Float32Array([this.wall?.exit ?? 0, 0, 0, 0]));
     this.buffer('Fax', (nx + 1) * ny * 16, S);
     this.buffer('Frd', nx * (ny + 1) * 16, S);
 
@@ -176,13 +179,15 @@ export class WebGpuBackend implements SolverBackend {
     this.buffer('rdG', rdG.byteLength, R, rdG);
     this.buffer('axA', m.axA.length * 4, R, Float32Array.from(m.axA));
     this.buffer('inl', Math.max(2, inl.length) * 4, R, Uint32Array.from(inl.length ? inl : [0, 0]));
-    this.buffer('P', 80, UNIFORM | COPY_DST);
+    this.buffer('P', 96, UNIFORM | COPY_DST);
     const stages: [string, number, number][] = [['S1', 0, 1], ['S2', 0.5, 0.5], ['S3a', 0.75, 0.25], ['S3b', 1 / 3, 2 / 3]];
     for (const [name, a, b] of stages) this.buffer(name, 16, UNIFORM | COPY_DST, new Float32Array([a, b, 0, 0]));
     this.buffer('ringRead', RING * 8, MAP_READ | COPY_DST);
     this.buffer('stateRead', v4, MAP_READ | COPY_DST);
     return inl.length / 2;
   }
+
+  private get stalls(): boolean { return !!this.cfg.separation && this.wall !== null; }
 
   private writeParams(): void {
     const c = this.cfg, p = this.params;
@@ -201,6 +206,8 @@ export class WebGpuBackend implements SolverBackend {
     u[17] = steady ? 1 : 0;
     u[18] = RED_GROUPS;
     u[19] = RING;
+    u[20] = this.stalls ? 1 : 0;
+    u[21] = this.wall?.row ?? 0; u[22] = this.wall?.throat ?? 0; u[23] = this.wall?.exit ?? 0;
     this.device.queue.writeBuffer(this.bufs.P, 0, p);
   }
 
@@ -230,6 +237,7 @@ export class WebGpuBackend implements SolverBackend {
     bind('resid2', 'resid2', [b.P, b.part, b.G, b.ring]);
     for (const s of ['S1', 'S2', 'S3a', 'S3b']) bind(`combine${s}`, 'combine', [b.P, b.U, b.U0, b.dU, b.dtl, b.G, b[s]]);
     bind('inflow', 'inflow', [b.P, b.U, b.inl, b.G]);
+    bind('stall', 'stall', [b.P, b.U, b.dtl, b.G, b.front]);
     bind('finalize', 'finalize', [b.G], 1);
   }
 
@@ -276,6 +284,7 @@ export class WebGpuBackend implements SolverBackend {
       this.run(pass, 'combine', 'combineS3b', n);
     }
     this.run(pass, 'inflow', 'inflow', this.nIn);
+    if (this.stalls) this.run(pass, 'stall', 'stall', 1);
     pass.setPipeline(this.pipes.finalize);
     pass.setBindGroup(0, this.groups.finalize);
     pass.dispatchWorkgroups(1);
@@ -363,6 +372,7 @@ export class WebGpuBackend implements SolverBackend {
     const q = this.device.queue;
     q.writeBuffer(this.bufs.U, 0, initial.buffer, initial.byteOffset, initial.byteLength);
     q.writeBuffer(this.bufs.G, 0, new Uint32Array(4));
+    q.writeBuffer(this.bufs.front, 0, new Float32Array([this.wall?.exit ?? 0]));
     this.t = 0; this.steps = 0; this.residual = 0; this.residualRef = 0;
     this.residualHistory.length = 0; this.residualStride = 1; this.batch = 8;
   }

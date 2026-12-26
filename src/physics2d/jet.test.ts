@@ -48,5 +48,5 @@ describe('underexpanded jet against NASA TR R-6', () => {
     for (let k = 0; k < 30; k++) { sim.step(200, 0.45); if (k >= 20) seen.push(disc()); }
     seen.sort((a, b) => a - b);
     expect(Math.abs(seen[5] / MEASURED - 1)).toBeLessThan(0.08);
-  }, 60000);
+  }, 120000);
 });

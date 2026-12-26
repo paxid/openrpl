@@ -8,6 +8,7 @@ import { InfoTip } from '../ui/InfoTip';
 
 export interface Verification {
   thrust: number; mdotExit: number; mdotThroat: number; isp: number; exitM: number;
+  separated: { z: number; areaRatio: number } | null;
 }
 
 export type StudioStatus = 'idle' | 'starting' | 'running' | 'paused' | 'done' | 'error';
@@ -44,8 +45,17 @@ export function ResultsRail(
   if (meta?.error) warnings.push({ kind: 'bad', text: `Solver error: ${meta.error}` });
   if (stale) warnings.push({ kind: 'warn', text: 'Results are stale: the case changed since this run.' });
   const sep = resolved.separation;
-  if (sep?.schmucker.separates || sep?.summerfield.separates) {
-    warnings.push({ kind: 'warn', text: `Separation screen (1D): ${(sep.schmucker.separates ? sep.schmucker : sep.summerfield).message}. The 2D flow stays attached to the exit anyway, so its thrust reads too low here.` });
+  const leaves = c.solver.separation && sep?.schmucker.separates;
+  // 1D separated thrust read 5 to 10 % above NASA TM X-83's measurements
+  const tol = leaves ? 0.1 : 0.05;
+  if (leaves && ver?.separated) {
+    warnings.push({ kind: 'warn', text: `The flow leaves the wall at area ratio ${ver.separated.areaRatio.toFixed(1)} (z = ${(ver.separated.z * 1000).toFixed(0)} mm), and outside air fills the rest of the nozzle. The bell is too big for this ambient pressure.` });
+  } else if (leaves) {
+    warnings.push({ kind: 'warn', text: `Quasi-1D expects the flow to leave the wall near area ratio ${oneD?.separated?.areaRatio.toFixed(1) ?? '—'}. The bell is too big for this ambient pressure.` });
+  } else if (sep?.schmucker.separates) {
+    warnings.push({ kind: 'warn', text: `${sep.schmucker.message}. Wall separation is off, so the 2D flow stays attached and its thrust reads too low here.` });
+  } else if (sep?.summerfield.separates) {
+    warnings.push({ kind: 'warn', text: 'Wall pressure near the exit is close to where nozzles start to separate.' });
   }
   if (oneD?.regime === 'shock-in-nozzle') warnings.push({ kind: 'warn', text: 'Quasi-1D predicts a normal shock inside the nozzle at this back-pressure.' });
   if (oneD?.regime === 'unchoked') warnings.push({ kind: 'bad', text: 'Quasi-1D predicts an unchoked throat. Raise the chamber pressure.' });
@@ -69,11 +79,11 @@ export function ResultsRail(
       <p className="note">{status === 'idle' ? 'Press Run to start the solver.' : playback ? 'Showing a recorded frame.' : conv.label}</p>
 
       <h2 className="subhead">2D flow against 1D theory
-        <InfoTip label="these meters" text="Each needle is the 2D flowfield compared with quasi-1D theory for the same contour. Centre is exact agreement, the ends are ±10 %, and the green band is the expected difference. Needles rest at the stop until the flow reaches the exit plane." /></h2>
-      <Meter hero label="Thrust" tol={0.05} format={fmtF} value={ver?.thrust ?? null} theory={oneD?.thrust ?? null} />
+        <InfoTip label="these meters" text="Each needle is the 2D flowfield compared with quasi-1D theory for the same contour. Centre is exact agreement, the ends are ±10 %, and the green band is the expected difference; it is wider for thrust when the flow leaves the wall, where theory is rougher. Needles rest at the stop until the flow reaches the exit plane." /></h2>
+      <Meter hero label="Thrust" tol={tol} format={fmtF} value={ver?.thrust ?? null} theory={oneD?.thrust ?? null} />
       <Meter label="Throat mass flow" tol={0.02} format={(v) => `${fmt(v, 4)} kg/s`} value={ver?.mdotThroat ?? null} theory={oneD?.mdot ?? null} />
-      <Meter label="Specific impulse" tol={0.05} format={(v) => `${fmt(v, 4)} s`} value={ver?.isp ?? null} theory={oneD?.isp ?? null} />
-      <Meter label="Exit Mach on axis" tol={0.08} format={(v) => (Math.abs(v) < 0.01 ? '0' : v.toFixed(3))} value={ver?.exitM ?? null} theory={oneD?.Me ?? null} />
+      <Meter label="Specific impulse" tol={tol} format={(v) => `${fmt(v, 4)} s`} value={ver?.isp ?? null} theory={oneD?.isp ?? null} />
+      <Meter label="Exit Mach on axis" tol={0.08} format={(v) => (Math.abs(v) < 0.01 ? '0' : v.toFixed(3))} value={ver?.exitM ?? null} theory={leaves ? null : oneD?.Me ?? null} />
 
       {warnings.length > 0 && (
         <>

@@ -1,6 +1,6 @@
 import { RU } from '../physics/gas';
-import { solveEngine, type EngineSolution } from '../physics/engine';
-import type { ControlPoint, GeometryResult } from '../physics/geometry';
+import { solveEngine, withSeparation, type EngineSolution } from '../physics/engine';
+import type { ControlPoint, GeometryResult, Profile } from '../physics/geometry';
 import { conicalPreset } from '../physics/geometry';
 import {
   contourGeometry, DEFAULT_CONTOUR, type ContourInfo, type ContourSpec,
@@ -38,6 +38,8 @@ export interface CaseSpec {
     tolOrders: number;
     backend: 'auto' | 'gpu' | 'cpu';
     kinematicViscosity: number;
+    /** let the flow leave the wall where measured nozzles separate */
+    separation: boolean;
   };
 }
 
@@ -74,6 +76,7 @@ export const DEFAULT_CASE: CaseSpec = {
   solver: {
     model: 'euler', mode: 'transient', flux: 'hllc', order: 2, limiter: 'vanleer', rk: 2,
     cfl: 0.45, maxIters: 20000, endTime: 0.05, tolOrders: 3, backend: 'auto', kinematicViscosity: 1.5e-3,
+    separation: true,
   },
 };
 
@@ -95,6 +98,12 @@ const gasInputs = (c: CaseSpec, P0: number) => ({
   P0, T0: flowT0(c.gas), gamma: c.gas.gamma, mw: c.gas.mw, Pa: c.operating.Pa,
 });
 
+/** Quasi-1D solution, with the thrust of the separated flow when the case models it. */
+function solve1D(c: CaseSpec, p: Profile, P0: number): EngineSolution {
+  const s = solveEngine(p, gasInputs(c, P0));
+  return c.solver.separation ? withSeparation(s) : s;
+}
+
 /** Throat radius from the sizing mode (thrust and mass flow scale with Rt²). */
 function sizedThroatRadius(c: CaseSpec): { Rt: number; note: string } {
   if (c.sizing.mode === 'throat') {
@@ -102,7 +111,7 @@ function sizedThroatRadius(c: CaseSpec): { Rt: number; note: string } {
   }
   const unit = contourGeometry({ ...c.geometry, throatRadius: 1 });
   if (!unit.geometry.ok) return { Rt: c.sizing.throatDiameter / 2, note: 'Sizing skipped: invalid contour' };
-  const s = solveEngine(unit.geometry.profile, gasInputs(c, c.operating.P0));
+  const s = solve1D(c, unit.geometry.profile, c.operating.P0);
   if (c.sizing.mode === 'thrust') {
     if (!(s.thrust > 0)) return { Rt: c.sizing.throatDiameter / 2, note: 'Sizing skipped: no thrust at this operating point' };
     const Rt = Math.sqrt(c.sizing.thrust / s.thrust);
@@ -126,8 +135,8 @@ export function resolveCase(c: CaseSpec): ResolvedCase {
     return { geometry, info, polyline, throatRadius: Rt, oneD: null, oneDDesign: null, separation: null, sizingNote: note };
   }
   const p = geometry.profile;
-  const oneD = solveEngine(p, gasInputs(c, c.operating.P0 * c.operating.throttle));
-  const oneDDesign = c.operating.throttle === 1 ? oneD : solveEngine(p, gasInputs(c, c.operating.P0));
+  const oneD = solve1D(c, p, c.operating.P0 * c.operating.throttle);
+  const oneDDesign = c.operating.throttle === 1 ? oneD : solve1D(c, p, c.operating.P0);
   const separation = {
     summerfield: screenSeparation(p.x, oneD.P, oneD.M, c.operating.Pa, 'summerfield', p.throatIndex),
     schmucker: screenSeparation(p.x, oneD.P, oneD.M, c.operating.Pa, 'schmucker', p.throatIndex),
@@ -148,6 +157,7 @@ export function simConfigOf(c: CaseSpec): SimConfig {
     viscous: c.solver.model === 'viscous',
     kinematicViscosity: c.solver.kinematicViscosity,
     prandtl: 0.72,
+    separation: c.solver.separation,
     flux: c.solver.flux, order: c.solver.order, limiter: c.solver.limiter, rk: c.solver.rk,
     mode: c.solver.mode,
     startRamp: c.bc.start === 'ramp' && c.solver.mode === 'transient' ? c.bc.rampTime : 0,

@@ -213,16 +213,16 @@ export function AnalysisDock(
                       note="Choking: should match within ~1–2 % once the startup has passed the throat." />
                     <Row q="Mass flow at exit plane" a={ver.mdotExit} b={resolved.oneD.mdot} f={(v) => `${fmt(v, 4)} kg/s`} tol={0.02}
                       note="Conservation: equals the throat value at steady state." />
-                    <Row q="Thrust (exit plane)" a={ver.thrust} b={resolved.oneD.thrust} f={fmtF} tol={0.05}
-                      note="2D is lower by the divergence loss (non-axial exit flow) the 1D model ignores." />
+                    <Row q="Thrust" a={ver.thrust} b={resolved.oneD.thrust} f={fmtF} tol={0.05}
+                      note="2D is lower by the divergence loss (non-axial exit flow) the 1D model ignores. Both leave out the wall past separation." />
                     <Row q="Specific impulse" a={ver.isp} b={resolved.oneD.isp} f={(v) => `${fmt(v, 4)} s`} tol={0.05} note="Thrust per propellant weight flow." />
                     <Row q="Exit Mach (axis)" a={ver.exitM} b={resolved.oneD.Me} f={(v) => fmt(v, 3)} tol={0.08}
                       note="Axis Mach exceeds the 1D mean in conical nozzles; bells straighten the flow." />
-                    <tr><td>Momentum / pressure thrust</td><td className="n">{fmtF(ver.momentum)} / {fmtF(ver.pressureThrust)}</td><td colSpan={3}>Split of the exit-plane integral ∫(ρu² + p − Pa) dA.</td></tr>
+                    <tr><td>Momentum / pressure thrust</td><td className="n">{fmtF(ver.momentum)} / {fmtF(ver.pressureThrust)}</td><td colSpan={3}>Split of ∫(ρu² + p − Pa) dA over the exit plane, or over the wall where the flow has left it.</td></tr>
                     <tr><td>Separation (2D wall)</td>
-                      <td className={ver.sep2D?.schmucker.separates ? 'warn' : 'good'} colSpan={2}>
-                        {ver.sep2D ? `${ver.sep2D.summerfield.separates ? 'Summerfield trips' : 'Summerfield clear'}, ${ver.sep2D.schmucker.separates ? 'Schmucker trips' : 'Schmucker clear'}` : '—'}
-                      </td><td colSpan={2}>Empirical screens on the 2D wall pressure. Euler cannot model the separated flow itself.</td></tr>
+                      <td className={ver.separated || ver.sep2D?.schmucker.separates ? 'warn' : 'good'} colSpan={2}>
+                        {ver.separated ? `Leaves the wall at area ratio ${ver.separated.areaRatio.toFixed(2)}` : ver.sep2D ? `${ver.sep2D.summerfield.separates ? 'Summerfield trips' : 'Summerfield clear'}, ${ver.sep2D.schmucker.separates ? 'Schmucker trips' : 'Schmucker clear'}` : '—'}
+                      </td><td colSpan={2}>{c.solver.separation ? 'The 2D flow leaves the wall where its pressure reaches the measured separation level (Schmucker).' : 'Empirical screens on the 2D wall pressure. Wall separation is off, so the flow itself stays attached.'}</td></tr>
                   </>
                 ) : (
                   <tr><td colSpan={5}>Run the solver to compare the 2D solution with quasi-1D theory.</td></tr>
@@ -258,7 +258,7 @@ export function AnalysisDock(
             <thead><tr><th>Boundary</th><th>Condition</th><th>Values</th></tr></thead>
             <tbody>
               <tr><td>Injector face (inlet)</td><td>Total-pressure reservoir</td><td>P0 {fmtP(c.operating.P0 * c.operating.throttle)}, T0 {flowT0(c.gas).toFixed(0)} K, axial inflow{c.bc.start === 'ramp' && mode === 'transient' ? `, ramped over ${(c.bc.rampTime * 1000).toFixed(2)} ms` : ''}</td></tr>
-              <tr><td>Nozzle wall</td><td>{c.solver.model === 'viscous' ? 'No-slip, adiabatic (viscous-lite)' : 'Slip (inviscid)'}</td><td>Exact contour (body-fitted)</td></tr>
+              <tr><td>Nozzle wall</td><td>{c.solver.model === 'viscous' ? 'No-slip, adiabatic (viscous-lite)' : 'Slip (inviscid)'}{c.solver.separation ? ', stalled past separation' : ''}</td><td>Exact contour (body-fitted)</td></tr>
               <tr><td>{c.mesh.body === 'base' ? 'Base face' : 'Nozzle exterior'}</td><td>Slip wall</td><td>{c.mesh.body === 'base' ? 'Flat base at the exit plane' : 'Thin shell, open air outside'}</td></tr>
               <tr><td>Axis</td><td>Symmetry</td><td>Zero-area faces; v odd, others even</td></tr>
               <tr><td>Outlet and far field</td><td>Pressure outlet / ambient inflow</td><td>Pa {fmtP(Math.max(c.operating.Pa, MIN_AMBIENT_P))}{c.operating.Pa < MIN_AMBIENT_P ? ' (vacuum clamped)' : ''}, Ta {c.operating.Ta.toFixed(0)} K; supersonic outflow extrapolates</td></tr>

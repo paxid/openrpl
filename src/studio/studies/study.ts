@@ -156,6 +156,8 @@ export interface StudyRow {
   thrust2D: number; isp2D: number; mdotThroat: number; mdotExit: number; exitM2D: number;
   thrust1D: number; isp1D: number; mdot1D: number; exitM1D: number; regime1D: string;
   sep1D: boolean; sep2D: boolean;
+  /** area ratio where the 2D flow left the wall; null if attached or not modelled */
+  sepAreaRatio: number | null;
   iters: number; stop: 'plateau' | 'converged' | 'max-iters' | 'stopped'; wallSeconds: number;
 }
 
@@ -164,10 +166,10 @@ export function studyCsv(param: StudyParamId, rows: StudyRow[]): string {
   return toCsv(
     [def.csvKey, 'label', 'thrust_2D_N', 'thrust_1D_N', 'isp_2D_s', 'isp_1D_s', 'mdot_throat_kg_s',
       'mdot_exit_kg_s', 'mdot_1D_kg_s', 'exit_mach_axis_2D', 'exit_mach_1D', 'regime_1D',
-      'separation_screen_1D', 'separation_screen_2D', 'iterations', 'stop_reason', 'wall_time_s'],
+      'separation_screen_1D', 'separation_screen_2D', 'separated_at_area_ratio', 'iterations', 'stop_reason', 'wall_time_s'],
     rows.map((r) => [
       r.value, r.label, r.thrust2D, r.thrust1D, r.isp2D, r.isp1D, r.mdotThroat, r.mdotExit, r.mdot1D,
-      r.exitM2D, r.exitM1D, r.regime1D, r.sep1D ? 'yes' : 'no', r.sep2D ? 'yes' : 'no', r.iters, r.stop,
+      r.exitM2D, r.exitM1D, r.regime1D, r.sep1D ? 'yes' : 'no', r.sep2D ? 'yes' : 'no', r.sepAreaRatio ?? '', r.iters, r.stop,
       Number(r.wallSeconds.toFixed(2)),
     ]),
   );

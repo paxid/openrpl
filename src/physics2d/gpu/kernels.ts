@@ -8,11 +8,13 @@
  * the bindings it uses, which keeps 'auto' pipeline layouts unambiguous.
  */
 
+import { STALL_RATE, STALL_TRACK } from '../euler2d';
+
 export const WG = 128;          // cell / face kernels
 export const RED_WG = 256;      // reductions
 export const RED_GROUPS = 256;  // partial results per reduction
 
-// Must match the Float32/Uint32 packing in gpuBackend.ts (20 × 4 bytes).
+// Must match the Float32/Uint32 packing in gpuBackend.ts (24 × 4 bytes).
 const HEADER = /* wgsl */ `
 struct Params {
   nx: u32, ny: u32, n: u32, nIn: u32,
@@ -20,6 +22,7 @@ struct Params {
   paEff: f32, rhoAmb: f32, cfl: f32, ramp: f32,
   uMax: f32, flux: u32, limiter: u32, order: u32,
   farField: u32, localDt: u32, groups: u32, cap: u32,
+  stall: u32, wallRow: u32, throat: u32, exit: u32,
 };
 struct Globals { t: f32, tc: f32, dt: f32, steps: u32 };
 const RHO_FLOOR: f32 = 1e-5;
@@ -466,6 +469,42 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 `;
 
+// Separation model (Sim.applySeparation): one invocation walks the wall row.
+const STALL = HEADER + /* wgsl */ `
+@group(0) @binding(1) var<storage, read_write> U: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> dtl: array<f32>;
+@group(0) @binding(3) var<storage, read> G: Globals;
+@group(0) @binding(4) var<storage, read_write> front: array<f32>;
+
+fn crossing(k: u32) -> f32 { return select(G.dt / dtl[k], P.cfl, P.localDt != 0u); }
+
+@compute @workgroup_size(1)
+fn main() {
+  let base = P.wallRow * P.nx;
+  var s = front[0];
+  var low = 2.0;
+  for (var i = P.throat; i < P.exit && f32(i) < s; i++) {
+    let q = U[base + i];
+    let d = max(q.x, RHO_FLOOR);
+    let q2 = (q.y * q.y + q.z * q.z) / (d * d);
+    let p = max((P.gamma - 1.0) * (q.w - 0.5 * d * q2), P_FLOOR);
+    let M = sqrt(q2 * d / (P.gamma * p));
+    if (M > 1.0) {
+      low = min(low, p / (P.paEff * pow(max(1.0001, 1.88 * M - 1.0), -0.64)));
+    } else if (i > P.throat + 3u) { break; }
+  }
+  let at = base + min(P.exit - 1u, u32(floor(s)));
+  s = s + ${STALL_TRACK} * crossing(at) * clamp(4.0 * (low - 1.0), -1.0, 1.0);
+  s = min(f32(P.exit), max(f32(P.throat) + 2.0, s));
+  front[0] = s;
+  for (var i = u32(floor(s)); i < P.exit; i++) {
+    let k = base + i;
+    let keep = 1.0 - ${STALL_RATE} * crossing(k) * min(1.0, f32(i) + 1.0 - s);
+    U[k] = vec4<f32>(U[k].x, U[k].y * keep, U[k].z * keep, U[k].w);
+  }
+}
+`;
+
 const FINALIZE = HEADER + /* wgsl */ `
 @group(0) @binding(1) var<storage, read_write> G: Globals;
 // t += dt (Kahan-compensated: only the start ramp reads t on the GPU), steps++.
@@ -493,6 +532,7 @@ export const KERNELS = {
   resid2: RESID_2,
   combine: COMBINE,
   inflow: INFLOW_K,
+  stall: STALL,
   finalize: FINALIZE,
 } as const;
 

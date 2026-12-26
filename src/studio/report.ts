@@ -151,8 +151,8 @@ export function reportHtml(inp: ReportInput): string {
     : 'No 2D solution yet';
 
   const warnings: string[] = [];
-  if (sep?.schmucker.separates || sep?.summerfield.separates) warnings.push(`Separation screen (quasi-1D): ${(sep.schmucker.separates ? sep.schmucker : sep.summerfield).message}.`);
-  if (v?.sep2D && (v.sep2D.schmucker.separates || v.sep2D.summerfield.separates)) warnings.push('Separation screen on the 2D wall pressure trips: an inviscid solver cannot show the separated flow itself.');
+  if (sep?.schmucker.separates || sep?.summerfield.separates) warnings.push(`Separation screen (quasi-1D): ${(sep.schmucker.separates ? sep.schmucker : sep.summerfield).message}.${c.solver.separation && v?.separated ? ` The 2D flow leaves the wall at area ratio ${v.separated.areaRatio.toFixed(2)}.` : ''}`);
+  if (!c.solver.separation && v?.sep2D && (v.sep2D.schmucker.separates || v.sep2D.summerfield.separates)) warnings.push('Separation screen on the 2D wall pressure trips: an inviscid solver cannot show the separated flow itself.');
   if (oneD?.regime === 'shock-in-nozzle') warnings.push('Quasi-1D predicts a normal shock inside the nozzle at this back-pressure.');
   if (c.operating.Pa < MIN_AMBIENT_P) warnings.push(`Vacuum is represented by ${MIN_AMBIENT_P} Pa ambient.`);
   if (stats && stats.cellsAcrossThroat < 8) warnings.push(`Only ${stats.cellsAcrossThroat} cells across the throat: numbers are indicative; refine the mesh for verification.`);
@@ -271,6 +271,7 @@ ${v && oneD ? `<table class="grid">
 <div class="two">
 <table>
   ${row('Model', c.solver.model === 'viscous' ? 'Navier–Stokes (laminar)' : 'Euler (inviscid)')}
+  ${row('Wall separation', c.solver.separation ? 'Modelled (Schmucker)' : 'Off')}
   ${row('Flux / reconstruction', `${c.solver.flux.toUpperCase()} · ${c.solver.order === 1 ? '1st order' : `MUSCL ${c.solver.limiter}`}`)}
   ${row('Time integration', `SSP-RK${c.solver.rk} · CFL ${c.solver.cfl}`)}
   ${row('Mode', c.solver.mode === 'steady' ? 'Steady (local time step)' : 'Transient (global time step)')}

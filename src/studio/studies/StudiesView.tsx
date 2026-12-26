@@ -184,7 +184,7 @@ export function StudiesView(
       g.fillText(job.sc.label, x, y + th + 17);
       g.fillStyle = sheet.muted; g.font = SHEET_FONT;
       const row = job.row;
-      g.fillText(diverged(job) ? 'Diverged, no result' : row ? `F ${fmtF(row.thrust2D)} (1D ${fmtF(row.thrust1D)}), Isp ${fmt(row.isp2D, 3)} s${row.sep1D || row.sep2D ? ', separation risk' : ''}` : STATUS_TEXT[job.status],
+      g.fillText(diverged(job) ? 'Diverged, no result' : row ? `F ${fmtF(row.thrust2D)} (1D ${fmtF(row.thrust1D)}), Isp ${fmt(row.isp2D, 3)} s${row.sepAreaRatio ? ', separated' : row.sep1D || row.sep2D ? ', separation risk' : ''}` : STATUS_TEXT[job.status],
         x, y + th + 32);
     });
     // colour bar
@@ -326,7 +326,9 @@ export function StudiesView(
                     <figcaption>
                       <div className="study-card-head">
                         <span className="study-card-label">{job.sc.label}</span>
-                        {job.row && (job.row.sep1D || job.row.sep2D) && <span className="study-flag" title="The flow would probably leave the wall before the exit. This model keeps it attached, so thrust reads too low.">Separation risk</span>}
+                        {job.row && (job.row.sepAreaRatio
+                          ? <span className="study-flag" title={`The flow leaves the wall at area ratio ${job.row.sepAreaRatio.toFixed(1)}; outside air fills the rest of the nozzle.`}>Separated</span>
+                          : (job.row.sep1D || job.row.sep2D) && <span className="study-flag" title="Wall pressure is near or below the level where real nozzles separate.">Separation risk</span>)}
                         {diverged(job) && <span className="study-flag bad">Diverged</span>}
                         {job.row?.stop === 'max-iters' && !diverged(job) && <span className="study-flag bad" title="Hit the iteration cap before thrust and mass flow settled. Raise Max iterations.">Unsettled</span>}
                         <span className="spacer" />
@@ -393,7 +395,7 @@ export function StudiesView(
                           <td className="n">{fmt(r.mdot1D, 4)}</td>
                           <td className="n">{fmt(r.exitM2D, 3)}</td>
                           <td>{r.regime1D}</td>
-                          <td className={r.sep1D || r.sep2D ? 'warn' : ''}>{r.sep1D || r.sep2D ? `risk (${[r.sep1D && '1D', r.sep2D && '2D'].filter(Boolean).join(', ')})` : 'none'}</td>
+                          <td className={r.sep1D || r.sep2D ? 'warn' : ''}>{r.sepAreaRatio ? `at area ratio ${r.sepAreaRatio.toFixed(1)}` : r.sep1D || r.sep2D ? `risk (${[r.sep1D && '1D', r.sep2D && '2D'].filter(Boolean).join(', ')})` : 'none'}</td>
                           <td className="n">{r.iters.toLocaleString()}</td>
                           <td className={r.stop === 'max-iters' ? 'bad' : ''}>{Number.isFinite(r.thrust2D) ? STOP_TEXT[r.stop] : 'diverged'}</td>
                           <td className="n">{r.wallSeconds.toFixed(1)} s</td>
@@ -407,7 +409,7 @@ export function StudiesView(
                   {rows.some((r) => r.stop === 'max-iters' && Number.isFinite(r.thrust2D)) && (
                     <p className="note bad">Cases marked Unsettled hit the iteration cap while thrust was still moving: their numbers still carry start-up transients. Raise Max iterations by about half and run again.</p>
                   )}
-                  <p className="note">Thrust is integrated over the 2D exit plane (momentum + pressure). The quasi-1D line assumes perfectly axial exit flow, so 2D sits a few percent lower: that gap is the divergence loss of the real contour. Mass flow in green is within 2 % of choked-flow theory.</p>
+                  <p className="note">Thrust is integrated over the 2D exit plane (momentum + pressure), or over the wall where the flow has left it. The quasi-1D line assumes perfectly axial exit flow, so 2D sits a few percent lower: that gap is the divergence loss of the real contour. Mass flow in green is within 2 % of choked-flow theory.</p>
                 </div>
               )}
             </>

@@ -109,9 +109,17 @@ exceeds 1e-3 (measured: about 5e-7). On an Apple M-series GPU: Fast 22k cells
 6,000-iteration steady run reproduces the CPU thrust and mass flow to every printed
 digit.
 
+**Wall separation** (on by default, under Solver): inviscid gas clings to an oversized bell
+long after a real boundary layer has let go. The solver tracks the station where wall pressure
+falls to the measured separation level (Schmucker) and stalls the wall-adjacent row downstream
+of it, so ambient air pushes in and lifts the jet. A nozzle that stays above that level is
+untouched. Once the flow has left the wall, thrust is read from the stream ahead of separation
+plus the wall pressures behind it.
+
 Verified in tests: Sod shock tube; 2D throat mass flow within ±0.4 % of the 1D choked
 value along the nozzle; exit-plane thrust just below 1D (the divergence loss);
-steady start-up at 24, 30 and 47 km; the shock disc of a NASA wind-tunnel jet; steady convergence of a nozzle-only domain by more than 2.8 decades; sizing hits its
+steady start-up at 24, 30 and 47 km; the shock disc of a NASA wind-tunnel jet;
+separation and thrust of a NASA overexpanded cone; steady convergence of a nozzle-only domain by more than 2.8 decades; sizing hits its
 targets.
 
 ### Quasi-1D model
@@ -163,20 +171,30 @@ These are medians: the discs in steady runs wander by 3 to 15 % either way. The 
 areas coarsen downstream: with them the Mach 2, 6.95 jet stays within 1.1 % (Close,
 Standard and Large), and the Mach 2.5, 4.05 jet reads 7.7 % short on Standard.
 
-Separation, against the area-ratio-9 cone of [NASA TM X-83](https://ntrs.nasa.gov/citations/20000029582)
-(1959): both screens land within 8 % of the area ratio where the flow left the wall, at
-pressure ratios of 5.7, 8.5 and 11.8. The simulated flow does not follow. It holds
-to the wall far too long (to area ratio 7.2 at the lowest pressure ratio, where NASA saw 2.3,
-and to the exit at the others), and the viscous option does not help. Thrust reads far too
-low there: attached-flow theory gives 5, 47 and 68 % of ideal thrust where NASA
-measured about 87, 90 and 92 %.
+Separation, against the cones of [NASA TM X-83](https://ntrs.nasa.gov/citations/20000029582)
+(1959), Fast mesh, steady. Thrust is a share of the ideal, averaged over the settled part
+of each run. "Attached" is quasi-1D theory without separation.
+
+| Area ratio | Pressure ratio | NASA thrust | OpenRPL 2D | Attached | Leaves the wall at area ratio, NASA | OpenRPL 2D |
+|---|---|---|---|---|---|---|
+| 9 | 5.7 | 0.87 | 0.90 | 0.26 | 2.3 | 2.2 |
+| 9 | 8.5 | 0.905 | 0.905 | 0.47 | 3.0 | 3.0 |
+| 9 | 11.8 | 0.92 | 0.92 | 0.68 | 3.85 | 3.8 |
+| 6 | 3.9 | 0.865 | 0.94 | 0.29 | | 1.5 |
+| 6 | 7.5 | 0.925 | 0.91 | 0.67 | | 2.7 |
+
+A time-accurate run at 11.8 gives the same answer. Below a pressure ratio of about 6 the
+separated jet flaps and thrust swings by 20 % around these averages. The stall strength was
+chosen from the wall pressures at 5.7 and 11.8; thrust was not used to set it. Quasi-1D
+theory with separation reads 0.96 to 0.97 in all five, 4 to 12 % high.
 
 Hot exhaust plumes and the second and later shock cells have not been compared.
 
 ## Limitations
 
-Preliminary-design fidelity. The 2D solver is inviscid (no boundary layer, so it
-screens for separation but cannot show it), calorically perfect (one γ through the
+Preliminary-design fidelity. The 2D solver is inviscid: separation follows a
+measured criterion rather than a computed boundary layer, and flow that reattaches further
+down the wall (some bells do this during start-up) is not modelled. The gas is calorically perfect (one γ through the
 whole flow, so local temperatures are approximate even though c* and Isp follow CEA),
 with hard vacuum represented by 100 Pa ambient. Efficiency is one number for all
 losses, not a model of them. Steady runs with a plume attached stall at 1.5–2
@@ -188,7 +206,7 @@ before any hardware decision.
 ## Development
 
 ```bash
-npm test         # 234 tests (Vitest)
+npm test         # 236 tests (Vitest)
 npm run build    # static production build in dist/
 ```
 

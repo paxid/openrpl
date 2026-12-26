@@ -1,12 +1,12 @@
 import { G0 } from '../physics/gas';
 import type { ResolvedCase } from './case';
 import type { FlowState } from '../physics2d/fields';
-import { centerlineProfile, wallProfile, exitPlaneIntegrals, massFlowAt } from '../physics2d/analysis';
+import { centerlineProfile, wallProfile, engineIntegrals, massFlowAt, wallSeparation } from '../physics2d/analysis';
 import { screenSeparation } from '../physics/separation';
 
 /** 2D-vs-1D verification numbers for one frame. */
 export function verification(frame: FlowState, resolved: ResolvedCase) {
-  const ex = exitPlaneIntegrals(frame);
+  const ex = engineIntegrals(frame);
   const p = resolved.geometry.ok ? resolved.geometry.profile : null;
   const mdotThroat = p ? massFlowAt(frame, p.xThroat) : NaN;
   const cl = centerlineProfile(frame, 'mach');
@@ -32,5 +32,7 @@ export function verification(frame: FlowState, resolved: ResolvedCase) {
     isp: ex ? ex.thrust / (ex.mdot * G0) : NaN,
     exitM,
     sep2D,
+    /** where the 2D flow itself leaves the wall */
+    separated: wallSeparation(frame),
   };
 }

@@ -1,5 +1,6 @@
 import { columnAt, cellAt, lineRadius, type Mesh } from './mesh';
 import { computeField, primitives, type FieldId, type FlowState } from './fields';
+import { wallTrack } from './euler2d';
 
 export interface Profile1D { x: Float64Array; values: Float64Array; label: string }
 
@@ -76,7 +77,50 @@ export function columnIntegrals(s: FlowState, i: number, maxRow = Infinity): Pla
   return { mdot, momentum: mom, pressure: pr, thrust: mom + pr, area };
 }
 
-/** Engine thrust and mass flow from the exit plane (last nozzle column). */
+export interface WallSeparation { column: number; z: number; areaRatio: number }
+
+/** Where the supersonic wall flow starts the pressure rise that ends it; null if it reaches the exit intact. */
+export function wallSeparation(s: FlowState): WallSeparation | null {
+  const m = s.mesh, w = wallTrack(m);
+  if (!w) return null;
+  const { r, u, v, p } = primitives(s);
+  let started = false;
+  for (let i = w.throat; i < w.exit; i++) {
+    const k = w.row * m.nx + i;
+    const supersonic = (u[k] * u[k] + v[k] * v[k]) * r[k] > s.gamma * p[k];
+    if (supersonic) started = true;
+    else if (started) {
+      let c = w.throat; // the rise starts at the lowest wall pressure ahead of here
+      for (let q = c; q < i; q++) if (p[w.row * m.nx + q] < p[w.row * m.nx + c]) c = q;
+      const wall = (col: number) => lineRadius(m, col, w.row + 1, m.zc[col]);
+      return { column: c, z: m.zc[c], areaRatio: (wall(c) / wall(w.throat)) ** 2 };
+    } else if (i > w.throat + 3) return null;
+  }
+  return null;
+}
+
+/**
+ * Engine thrust and mass flow. Attached flow is read at the exit plane. Once it
+ * has left the wall, the exit plane mixes jet and recirculating air, so thrust is
+ * the stream just ahead of separation plus the pressure on the wall behind it,
+ * the way wind tunnels measure it.
+ */
+export function engineIntegrals(s: FlowState): PlaneIntegrals | null {
+  const m = s.mesh, sep = wallSeparation(s), w = wallTrack(m);
+  if (!sep || !w) return exitPlaneIntegrals(s);
+  const from = sep.column;
+  const out = columnIntegrals(s, from, m.nozzleRows);
+  const { p } = primitives(s);
+  for (let i = from; i < w.exit; i++) {
+    const a = i === from ? m.zc[i] : m.zf[i], b = m.zf[i + 1];
+    const ring = Math.PI * (lineRadius(m, i, w.row + 1, b) ** 2 - lineRadius(m, i, w.row + 1, a) ** 2);
+    out.pressure += (p[w.row * m.nx + i] - s.Pa) * ring;
+  }
+  out.thrust = out.momentum + out.pressure;
+  return out;
+}
+
+/** Mass, momentum and pressure through the exit plane (last nozzle column). */
 export function exitPlaneIntegrals(s: FlowState): PlaneIntegrals | null {
   const m = s.mesh;
   if (m.exitColumn === undefined || m.nozzleRows === undefined) return null;

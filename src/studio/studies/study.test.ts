@@ -106,7 +106,7 @@ describe('study CSV', () => {
   it('writes one row per case with the swept value first', () => {
     const row: StudyRow = {
       value: 10, label: '10 km', thrust2D: 1, isp2D: 2, mdotThroat: 3, mdotExit: 4, exitM2D: 5,
-      thrust1D: 6, isp1D: 7, mdot1D: 8, exitM1D: 9, regime1D: 'overexpanded', sep1D: true, sep2D: false,
+      thrust1D: 6, isp1D: 7, mdot1D: 8, exitM1D: 9, regime1D: 'overexpanded', sep1D: true, sep2D: false, sepAreaRatio: null,
       iters: 4000, stop: 'plateau', wallSeconds: 12.5,
     };
     const csv = studyCsv('altitude', [row]).trim().split('\r\n');

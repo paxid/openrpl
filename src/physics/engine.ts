@@ -5,6 +5,7 @@ import {
   chokedMassFlow,
 } from './gas';
 import type { Profile } from './geometry';
+import { screenSeparation } from './separation';
 
 export type Regime =
   | 'no-flow' | 'unchoked' | 'shock-in-nozzle'
@@ -21,6 +22,17 @@ export interface EngineSolution {
   Pa: number;                 // ambient at the solved operating point
   shockX: number | null;
   M: Float64Array; P: Float64Array; T: Float64Array;
+  /** Performance if the flow leaves the wall where Schmucker's criterion says; null when it stays attached. */
+  separated: SeparatedFlow | null;
+}
+
+export interface SeparatedFlow { x: number; areaRatio: number; thrust: number; isp: number; cf: number }
+
+/** The same solution with the thrust, Isp and CF of the separated flow, if it separates. */
+export function withSeparation(s: EngineSolution): EngineSolution {
+  if (!s.separated) return s;
+  const { thrust, isp, cf } = s.separated;
+  return { ...s, thrust, isp, cf };
 }
 
 const IDEAL_TOL = 1e-3;          // relative window for "ideally expanded"
@@ -36,6 +48,20 @@ export function solveEngine(profile: Profile, inp: EngineInputs): EngineSolution
   const base = {
     epsilon, Pa, shockX: null as number | null, M, P, T,
     separationWarning: false,
+    separated: null as SeparatedFlow | null,
+  };
+
+  /**
+   * Past the separation station ambient air fills the nozzle, so the wall there
+   * adds nothing and thrust is what the stream carries through that station.
+   */
+  const separatedFlow = (mdot: number): SeparatedFlow | null => {
+    const at = screenSeparation(x, P, M, Pa, 'schmucker', throatIndex);
+    if (!at.separates) return null;
+    let i = throatIndex;
+    while (i < n - 1 && x[i] < at.x!) i++;
+    const thrust = mdot * M[i] * Math.sqrt(gamma * R * T[i]) + (P[i] - Pa) * A[i];
+    return { x: x[i], areaRatio: A[i] / Astar, thrust, isp: thrust / (mdot * G0), cf: thrust / (P0 * Astar) };
   };
 
   // --- Regime 1: no flow -------------------------------------------------
@@ -126,7 +152,7 @@ export function solveEngine(profile: Profile, inp: EngineInputs): EngineSolution
     const { Te, Pe, Ve } = exitState(Me2, P02);
     const thrust = mdot * Ve + (Pe - Pa) * Ae;
     return {
-      ...base, regime: 'shock-in-nozzle', shockX: x[shockIdx],
+      ...base, separated: separatedFlow(mdot), regime: 'shock-in-nozzle', shockX: x[shockIdx],
       thrust, isp: thrust / (mdot * G0), mdot, cstar, cf: thrust / (P0 * Astar),
       Pe, Te, Me: Me2, Ve,
     };
@@ -144,7 +170,7 @@ export function solveEngine(profile: Profile, inp: EngineInputs): EngineSolution
   else regime = 'underexpanded';
 
   return {
-    ...base, regime,
+    ...base, separated: separatedFlow(mdot), regime,
     separationWarning: regime === 'overexpanded' && Pe < SEPARATION_RATIO * Pa,
     thrust, isp: thrust / (mdot * G0), mdot, cstar, cf: thrust / (P0 * Astar),
     Pe, Te, Me: MeSup, Ve,

@@ -13,19 +13,21 @@
  *
  * Scheme: MUSCL reconstruction of primitives (selectable limiter, first-order
  * fallback when a face state loses positivity), HLLC or Rusanov flux,
- * SSP-RK2/RK3, global (transient) or local (steady) time stepping.
+ * SSP-RK2/RK3, global (transient) or local (steady) time stepping. Optionally
+ * the wall layer stalls where a real boundary layer would separate.
  *
  * Boundaries: axis (zero-area faces), slip walls, reservoir cells (inflow
  * mask) acting as a total-pressure inlet, far field (supersonic outflow
  * extrapolates, subsonic outflow holds p = Pa, inflow enters as quiescent
  * ambient). Pure TypeScript + typed arrays; no DOM.
  */
+import { separationThreshold } from '../physics/separation';
 import { toMesh, type Grid2D, type Mesh } from './mesh';
 
 export type { Grid2D, Mesh } from './mesh';
 
 export const MIN_AMBIENT_P = 100; // Pa
-export const SOLVER_VERSION = '2.2';
+export const SOLVER_VERSION = '2.3';
 
 export type FluxScheme = 'hllc' | 'rusanov';
 export type Limiter = 'minmod' | 'vanleer' | 'mc' | 'superbee';
@@ -45,10 +47,19 @@ export interface SimConfig {
   mode?: RunMode;             // default 'transient'
   startRamp?: number;         // s; reservoir ramps Pa→P0 (transient only); 0 = impulsive
   farField?: 'pressure' | 'transmissive'; // default 'pressure'
+  separation?: boolean;       // stall the wall layer where the flow would leave the wall
 }
 
 const RHO_FLOOR = 1e-5;
 const P_FLOOR = 1e-2;
+
+/**
+ * Separation model, both per wave crossing of a wall cell: share of momentum the
+ * stalled layer loses, and most cells its front moves. Set against the wall
+ * pressures in NASA TM X-83; a stronger stall adds a false pressure spike.
+ */
+export const STALL_RATE = 0.045;
+export const STALL_TRACK = 0.1;
 
 export function prim2cons(
   rho: number, u: number, v: number, p: number, gamma: number,
@@ -123,6 +134,9 @@ export class Sim {
   private readonly F = new Float64Array(4);
   private readonly ghost = new Float64Array(4);
   private cflNow = 0.4;
+  private readonly wall: WallTrack | null;
+  /** Column (fractional) where the wall layer starts to stall; the exit column when attached. */
+  separation = Infinity;
 
   constructor(grid: Grid2D | Mesh, cfg: SimConfig) {
     this.grid = toMesh(grid);
@@ -171,6 +185,8 @@ export class Sim {
       prim2cons(this.rhoAmb, 0, 0, this.paEff, cfg.gamma, this.rho, this.mu, this.mv, this.E, k);
     }
     this.imposeInflow();
+    this.wall = cfg.separation ? wallTrack(g) : null;
+    if (this.wall) this.separation = this.wall.exit;
   }
 
   /** Ambient pressure actually used (vacuum is clamped to MIN_AMBIENT_P). */
@@ -286,6 +302,41 @@ export class Sim {
     this.mu.set(this.dMU);
     this.mv.set(this.dMV);
     this.E.set(this.dE);
+  }
+
+  /**
+   * Inviscid gas clings to an overexpanded wall long after a real boundary
+   * layer has let go. This stalls the wall-adjacent row downstream of one
+   * moving front, so ambient air can work its way in and lift the jet. The
+   * front seeks the station where wall pressure just ahead of it equals the
+   * measured separation pressure (Schmucker), and rests at the exit, doing
+   * nothing, when no station falls that low.
+   */
+  private applySeparation(dtGlobal: number): void {
+    if (!this.wall) return;
+    const { row, throat, exit } = this.wall;
+    const { gamma, mode } = this.cfg;
+    const { rho, mu, mv, E } = this;
+    const base = row * this.grid.nx;
+    // this step, in units of the time a wave needs to cross the cell
+    const crossing = (k: number) => (mode === 'steady' ? this.cflNow : dtGlobal / this.dtLocal[k]);
+    let low = 2; // lowest wall pressure over separation pressure on the attached stretch
+    for (let i = throat; i < Math.min(exit, this.separation); i++) {
+      const k = base + i, d = Math.max(rho[k], RHO_FLOOR);
+      const q2 = (mu[k] * mu[k] + mv[k] * mv[k]) / (d * d);
+      const p = Math.max((gamma - 1) * (E[k] - 0.5 * d * q2), P_FLOOR);
+      const M = Math.sqrt((q2 * d) / (gamma * p));
+      if (M > 1) low = Math.min(low, p / (this.paEff * separationThreshold('schmucker', M)));
+      else if (i > throat + 3) break;
+    }
+    const at = base + Math.min(exit - 1, Math.floor(this.separation));
+    const pull = Math.max(-1, Math.min(1, 4 * (low - 1)));
+    this.separation = Math.min(exit, Math.max(throat + 2, this.separation + STALL_TRACK * crossing(at) * pull));
+    for (let i = Math.floor(this.separation); i < exit; i++) {
+      const k = base + i;
+      const keep = 1 - STALL_RATE * crossing(k) * Math.min(1, i + 1 - this.separation);
+      mu[k] *= keep; mv[k] *= keep;
+    }
   }
 
   /** cons → prim with positivity floors. */
@@ -634,6 +685,7 @@ export class Sim {
         this.combine(1 / 3, 2 / 3, dt, steady, this.r1, this.mu1, this.mv1, this.E1);
       }
       this.imposeInflow();
+      this.applySeparation(dt);
       this.applyViscousLite(dt);
       this.imposeInflow();
 
@@ -691,4 +743,15 @@ export class Sim {
     }
     return sum;
   }
+}
+
+export interface WallTrack { row: number; throat: number; exit: number }
+
+/** Wall-adjacent row of the nozzle with its throat and first column past the exit. */
+export function wallTrack(m: Mesh): WallTrack | null {
+  if (m.nozzleRows === undefined || m.exitColumn === undefined) return null;
+  const row = m.nozzleRows - 1;
+  let throat = 0;
+  for (let i = 1; i < m.exitColumn; i++) if (m.rc[row * m.nx + i] < m.rc[row * m.nx + throat]) throat = i;
+  return { row, throat, exit: m.exitColumn };
 }

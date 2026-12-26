@@ -1,5 +1,5 @@
 import { buildMesh, type Mesh } from '../../physics2d/mesh';
-import { exitPlaneIntegrals } from '../../physics2d/analysis';
+import { engineIntegrals } from '../../physics2d/analysis';
 import type { FlowState } from '../../physics2d/fields';
 import { MIN_AMBIENT_P } from '../../physics2d/euler2d';
 import { meshSpecOf, resolveCase, simConfigOf, solveHash, type ResolvedCase } from '../case';
@@ -123,7 +123,7 @@ export class StudyRunner {
         const st = this.liveState(job);
         if (!st || st.steps === job.steps) return;
         job.steps = st.steps;
-        const ex = exitPlaneIntegrals(st);
+        const ex = engineIntegrals(st);
         if (ex) {
           job.thrust = ex.thrust;
           job.samples.push({ steps: st.steps, thrust: ex.thrust, mdot: ex.mdot });
@@ -165,6 +165,7 @@ export class StudyRunner {
     job.state = state;
     job.steps = f.steps;
     job.wallSeconds = (performance.now() - (job.startedAt ?? 0)) / 1000;
+    const c = job.sc.c;
     const v = verification(state, job.resolved);
     const oneD = job.resolved.oneD;
     const sep = job.resolved.separation;
@@ -176,6 +177,7 @@ export class StudyRunner {
       regime1D: oneD?.regime ?? '—',
       sep1D: !!(sep && (sep.schmucker.separates || sep.summerfield.separates)),
       sep2D: !!(v.sep2D && (v.sep2D.schmucker.separates || v.sep2D.summerfield.separates)),
+      sepAreaRatio: c.solver.separation ? v.separated?.areaRatio ?? null : null,
       iters: f.steps, stop, wallSeconds: job.wallSeconds,
     };
     job.status = 'done';

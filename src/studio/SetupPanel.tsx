@@ -234,6 +234,11 @@ export function SetupPanel(
             tip="Physical plus unresolved-mixing viscosity of the operator-split diffusion model. Approximate; not a turbulence model." />
         )}
         <div className="row">
+          <span className="lbl">Wall separation<InfoTip label="Wall separation" text="Real exhaust lets go of the wall when a bell is too big for the outside air. On: the flow leaves where measured nozzles do, and air fills the space behind it. Off: it clings to the exit and thrust reads too low. Makes no difference to nozzles that stay attached." /></span>
+          <Seg value={s.separation ? 'on' : 'off'} label="Wall separation" onChange={(v) => set('solver', { separation: v === 'on' })}
+            options={[{ v: 'on', label: 'On' }, { v: 'off', label: 'Off' }]} />
+        </div>
+        <div className="row">
           <span className="lbl">Mode<InfoTip label="Mode" text="Transient: time-accurate, shows startup and unsteady structures. Steady: local time stepping drives the residual down; plume shear layers may keep it from converging fully." /></span>
           <Seg value={s.mode} label="Run mode" onChange={(v) => set('solver', { mode: v })}
             options={[{ v: 'transient', label: 'Transient' }, { v: 'steady', label: 'Steady' }]} />

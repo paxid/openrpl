@@ -20,9 +20,9 @@ const REGIME_EXPLAIN: Record<Regime, string> = {
   'no-flow': 'Ambient pressure is at or above chamber pressure. Nothing flows.',
 };
 
-interface Props { solution: EngineSolution | null; firing?: boolean }
+interface Props { solution: EngineSolution | null; firing?: boolean; separation?: boolean }
 
-export function Telemetry({ solution, firing = false }: Props) {
+export function Telemetry({ solution, firing = false, separation = true }: Props) {
   if (!solution) {
     return (
       <aside className="results" aria-label="Performance" data-tour="telemetry">
@@ -39,8 +39,12 @@ export function Telemetry({ solution, firing = false }: Props) {
         <InfoTip label="flow regime" text="How exit pressure compares to the atmosphere. This one comparison decides whether the plume balloons outward, gets squeezed into shock diamonds, or the shock is pushed back inside the nozzle." />
       </div>
       <p className="note">{REGIME_EXPLAIN[s.regime]}</p>
-      {s.separationWarning && (
-        <p className="note bad">Pe/Pa is below 0.4, so the flow has probably separated from the wall. A real nozzle would then make more thrust than shown here, so treat these results as unreliable.</p>
+      {s.separated ? (
+        <p className="note bad">The bell is too big for this ambient pressure: the flow should leave the wall near area ratio {fmtNum(s.separated.areaRatio, 1)}. {separation
+          ? 'Thrust and specific impulse count the nozzle only up to there; the exit figures assume it stays attached.'
+          : `Wall separation is off in Studio, so these figures assume it stays attached. A real nozzle would make about ${fmtForce(s.separated.thrust)}.`}</p>
+      ) : s.separationWarning && (
+        <p className="note bad">Pe/Pa is below 0.4, close to where the flow starts to leave the wall. Treat these results with care.</p>
       )}
 
       <h2 className="subhead">Performance

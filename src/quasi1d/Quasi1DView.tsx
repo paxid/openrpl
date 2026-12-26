@@ -1,7 +1,7 @@
 import { flowT0 } from '../physics/combustion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ControlPoint } from '../physics/geometry';
-import { solveEngine, type EngineSolution } from '../physics/engine';
+import { solveEngine, withSeparation, type EngineSolution } from '../physics/engine';
 import { simulateFiring, type FiringTimeline } from '../physics/transient';
 import { buildPlume } from '../physics/plume';
 import { NozzleLibrary } from '../ui/NozzleLibrary';
@@ -57,6 +57,7 @@ export function Quasi1DView(
   const gasRef = useRef(gas); gasRef.current = gas;
   const geoRef = useRef(geometry); geoRef.current = geometry;
   const throttleRef = useRef(throttle); throttleRef.current = throttle;
+  const separationRef = useRef(c.solver.separation); separationRef.current = c.solver.separation;
   const fireRef = useRef<{ tl: FiringTimeline; start: number; timer: number; lastTrace: number } | null>(null);
   useEffect(() => () => { if (fireRef.current) window.clearInterval(fireRef.current.timer); }, []);
 
@@ -84,7 +85,8 @@ export function Quasi1DView(
       const geo = geoRef.current;
       if (geo.ok) {
         const g2 = gasRef.current;
-        const s = solveEngine(geo.profile, { P0: Math.max(pc, 1), T0: flowT0(g2), gamma: g2.gamma, mw: g2.mw, Pa: g2.Pa });
+        const raw = solveEngine(geo.profile, { P0: Math.max(pc, 1), T0: flowT0(g2), gamma: g2.gamma, mw: g2.mw, Pa: g2.Pa });
+        const s = separationRef.current ? withSeparation(raw) : raw;
         setLive({ pc, t, phase: phaseOf(f.tl, t), solution: s });
         if (t - f.lastTrace >= 0.1) {
           f.lastTrace = t;
@@ -131,7 +133,7 @@ export function Quasi1DView(
         </div>
         <Charts geometry={geometry} solution={solution} trace={trace} firing={live !== null} />
       </div>
-      <Telemetry solution={geometry.ok ? solution : null} firing={live !== null} />
+      <Telemetry solution={geometry.ok ? solution : null} firing={live !== null} separation={c.solver.separation} />
     </div>
   );
 }
