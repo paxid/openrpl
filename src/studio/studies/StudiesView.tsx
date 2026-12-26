@@ -58,6 +58,7 @@ export function StudiesView(
 ) {
   const [spec, setSpecState] = useState<StudySpec>(() => {
     const s = load(SPEC_KEY, DEFAULT_STUDY);
+    if (s.maxIters === 8000) s.maxIters = DEFAULT_STUDY.maxIters; // the old default stopped just short of settling
     return { ...s, workers: Math.min(s.workers, MAX_WORKERS) };
   });
   const setSpec = (p: Partial<StudySpec>) => setSpecState((s) => { const n = { ...s, ...p }; save(SPEC_KEY, n); return n; });
@@ -404,7 +405,7 @@ export function StudiesView(
                     <p className="note bad">Cases marked Diverged went numerically unstable and have no result. Lower the CFL in Studio, under Solver (0.2 is a good first try), then run the study again.</p>
                   )}
                   {rows.some((r) => r.stop === 'max-iters' && Number.isFinite(r.thrust2D)) && (
-                    <p className="note bad">Cases marked Unsettled hit the iteration cap while thrust was still moving: their numbers still carry start-up transients. Raise Max iterations (8000 is a safe start on the Fast mesh).</p>
+                    <p className="note bad">Cases marked Unsettled hit the iteration cap while thrust was still moving: their numbers still carry start-up transients. Raise Max iterations by about half and run again.</p>
                   )}
                   <p className="note">Thrust is integrated over the 2D exit plane (momentum + pressure). The quasi-1D line assumes perfectly axial exit flow, so 2D sits a few percent lower: that gap is the divergence loss of the real contour. Mass flow in green is within 2 % of choked-flow theory.</p>
                 </div>

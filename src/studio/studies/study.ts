@@ -91,7 +91,7 @@ export const MAX_STUDY_CASES = 12;
 
 export const DEFAULT_STUDY: StudySpec = {
   param: 'altitude', from: 0, to: 30, count: 6, spacing: 'linear',
-  mesh: 'fast', maxIters: 8000, tol: 0.005, workers: 2,
+  mesh: 'fast', maxIters: 14000, tol: 0.005, workers: 2,
 };
 
 export function studyValues(spec: StudySpec): number[] {
